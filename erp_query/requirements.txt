@@ -4,3 +4,8 @@ fastapi==0.115.6
 uvicorn==0.34.0
 psycopg2-binary==2.9.10
 requests==2.32.3
+
+# 보안 패치 하한 (의존성 감사: 치명 취약점 수정 버전)
+h11>=0.16.0
+anyio>=4.14.2
+certifi>=2026.10.18
