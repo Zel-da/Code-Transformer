@@ -83,9 +83,10 @@ function serveLandingPage(req, res, landingPageTemplate, appName) {
 
 function serveStaticFile(urlPath, res) {
   const safePath = path.normalize(urlPath).replace(/^(\.\.(\/|\\|$))+/, "");
-  const filePath = path.join(STATIC_ROOT, safePath);
+  const filePath = path.resolve(STATIC_ROOT, "." + path.sep + safePath);
 
-  if (!filePath.startsWith(STATIC_ROOT)) {
+  // 정적 폴더 밖(형제 폴더 포함)으로 벗어나는 경로는 차단
+  if (filePath !== STATIC_ROOT && !filePath.startsWith(STATIC_ROOT + path.sep)) {
     res.writeHead(403);
     res.end("Forbidden");
     return;

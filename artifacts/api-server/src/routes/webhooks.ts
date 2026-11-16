@@ -6,6 +6,13 @@ import { logger as rootLogger } from "../lib/logger.js";
 import { notifyStatusTransition } from "../lib/notifications.js";
 import { writeAuditLog } from "../lib/audit.js";
 import { findApprovalItemCodeProblem } from "../lib/itemCodeGuard.js";
+import { getWebhookSigningKey } from "../lib/webhookKey.js";
+
+// 로그에는 이메일 전체를 남기지 않는다 (예: ab***@soosan.co.kr)
+function maskEmail(email: string): string {
+  const [local, domain] = email.split("@");
+  return domain ? `${local.slice(0, 2)}***@${domain}` : "***";
+}
 
 const router = Router();
 
@@ -47,7 +54,7 @@ router.post("/webhooks/ncr-action", async (req, res): Promise<void> => {
       };
 
       if (!value || !email) {
-        log.warn({ body: req.body }, "ncr-action: missing value or email");
+        log.warn({ hasValue: !!value, hasEmail: !!email }, "ncr-action: missing value or email");
         return;
       }
 
@@ -65,9 +72,9 @@ router.post("/webhooks/ncr-action", async (req, res): Promise<void> => {
       }
 
       // 2. HMAC 서명 검증 (위변조 방지)
-      const secret = process.env.NCR_WEBHOOK_SECRET ?? "";
+      const secret = getWebhookSigningKey();
       if (!secret) {
-        log.error("ncr-action: NCR_WEBHOOK_SECRET not configured — rejecting all callbacks");
+        log.error("ncr-action: signing key not configured — rejecting all callbacks");
         return;
       }
       const expectedSig = sign(`${reportId}:${targetStatus}`, secret);
@@ -83,11 +90,11 @@ router.post("/webhooks/ncr-action", async (req, res): Promise<void> => {
         .where(eq(usersTable.email, email));
 
       if (!actor) {
-        log.warn({ email }, "ncr-action: user not found by email");
+        log.warn({ email: maskEmail(email) }, "ncr-action: user not found by email");
         return;
       }
       if (!actor.isActive) {
-        log.warn({ email }, "ncr-action: user is inactive");
+        log.warn({ email: maskEmail(email) }, "ncr-action: user is inactive");
         return;
       }
 
@@ -117,7 +124,7 @@ router.post("/webhooks/ncr-action", async (req, res): Promise<void> => {
         return;
       }
       if (!allowed.includes(actor.role as UserRole)) {
-        log.warn({ from, to, role: actor.role, email }, "ncr-action: unauthorized role for transition");
+        log.warn({ from, to, role: actor.role, email: maskEmail(email) }, "ncr-action: unauthorized role for transition");
         return;
       }
 
@@ -125,7 +132,7 @@ router.post("/webhooks/ncr-action", async (req, res): Promise<void> => {
       if (to === "APPROVED") {
         const problem = await findApprovalItemCodeProblem(report.itemCode);
         if (problem) {
-          log.warn({ reportId, itemCode: report.itemCode, code: problem.code, email }, "ncr-action: approval blocked by item code guard");
+          log.warn({ reportId, itemCode: report.itemCode, code: problem.code, email: maskEmail(email) }, "ncr-action: approval blocked by item code guard");
           return;
         }
       }
@@ -155,7 +162,7 @@ router.post("/webhooks/ncr-action", async (req, res): Promise<void> => {
         detail: `수산톡 버튼 클릭: ${from} → ${to} (${email})`,
       });
 
-      log.info({ reportId, from, to, email }, "ncr-action: QC status transitioned via Sushantalk button");
+      log.info({ reportId, from, to, email: maskEmail(email) }, "ncr-action: QC status transitioned via Sushantalk button");
 
       // 9. 후속 알림 발송
       await notifyStatusTransition({ report: updated, from, to });

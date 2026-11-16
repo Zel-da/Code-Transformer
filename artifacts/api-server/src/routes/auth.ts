@@ -6,6 +6,17 @@ import { requireAuth, requireTemporaryPasswordSetup, signToken } from "../middle
 import { z } from "zod";
 import nodemailer from "nodemailer";
 import { writeAuditLog } from "../lib/audit.js";
+import {
+  clearLoginFailures,
+  isKnownDefaultPassword,
+  loginBlockedSeconds,
+  recordLoginFailure,
+} from "../lib/loginProtection.js";
+
+function clientIp(req: { get(name: string): string | undefined; socket: { remoteAddress?: string } }): string {
+  const forwarded = req.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return forwarded || req.socket.remoteAddress || "unknown";
+}
 
 const router: IRouter = Router();
 
@@ -56,6 +67,16 @@ router.post("/auth/email-login", async (req, res): Promise<void> => {
 
   const { email: identifier, password } = parsed.data;
   const isEmailLogin = identifier.includes("@");
+  const ip = clientIp(req);
+
+  const blockedFor = loginBlockedSeconds(identifier, ip);
+  if (blockedFor > 0) {
+    res.set("Retry-After", String(blockedFor));
+    res.status(429).json({
+      error: `로그인 실패가 많아 잠시 차단되었습니다. ${Math.ceil(blockedFor / 60)}분 후 다시 시도해주세요.`,
+    });
+    return;
+  }
 
   const [user] = await db
     .select()
@@ -65,6 +86,7 @@ router.post("/auth/email-login", async (req, res): Promise<void> => {
       : eq(usersTable.username, identifier));
 
   if (!user) {
+    recordLoginFailure(identifier, ip);
     res.status(401).json({ error: "등록된 계정을 찾을 수 없습니다. 관리자에게 문의하세요." });
     return;
   }
@@ -80,6 +102,7 @@ router.post("/auth/email-login", async (req, res): Promise<void> => {
     : false;
 
   if (smtpOk) {
+    clearLoginFailures(identifier);
     // 그룹웨어 인증이 복구되면 임시 비밀번호는 더 이상 필요하지 않다.
     if (user.tempPasswordHash) {
       await db.update(usersTable)
@@ -103,6 +126,7 @@ router.post("/auth/email-login", async (req, res): Promise<void> => {
   if (user.tempPasswordHash) {
     const tempOk = await bcrypt.compare(password, user.tempPasswordHash);
     if (tempOk) {
+      clearLoginFailures(identifier);
       const token = signToken({
         userId: user.id,
         username: user.username,
@@ -122,7 +146,17 @@ router.post("/auth/email-login", async (req, res): Promise<void> => {
 
   // 3차: SMTP 실패 시에만 등록된 내부 폴백 비밀번호를 확인한다.
   const fallbackOk = await bcrypt.compare(password, user.passwordHash);
+  if (fallbackOk && isKnownDefaultPassword(password)) {
+    // 저장소에 노출된 기본 비밀번호로는 내부 로그인을 허용하지 않는다.
+    recordLoginFailure(identifier, ip);
+    req.log.warn({ userId: user.id }, "login blocked: known default password");
+    res.status(403).json({
+      error: "초기 비밀번호로는 로그인할 수 없습니다. 그룹웨어 비밀번호로 로그인하거나 관리자에게 임시 비밀번호 발급을 요청하세요.",
+    });
+    return;
+  }
   if (fallbackOk) {
+    clearLoginFailures(identifier);
     const token = signToken({ userId: user.id, username: user.username, role: user.role, authMethod: "internal" });
     res.json({
       token,
@@ -133,6 +167,7 @@ router.post("/auth/email-login", async (req, res): Promise<void> => {
     return;
   }
 
+  recordLoginFailure(identifier, ip);
   res.status(401).json({ error: "이메일 또는 비밀번호가 올바르지 않습니다" });
 });
 
@@ -155,6 +190,11 @@ router.post("/auth/complete-temp-login", requireTemporaryPasswordSetup, async (r
 
   if (!user.tempPasswordHash) {
     res.status(409).json({ error: "임시 비밀번호가 이미 해제되었습니다. 다시 로그인해주세요." });
+    return;
+  }
+
+  if (isKnownDefaultPassword(parsed.data.password)) {
+    res.status(400).json({ error: "초기 비밀번호는 사용할 수 없습니다. 다른 비밀번호를 입력해주세요." });
     return;
   }
 

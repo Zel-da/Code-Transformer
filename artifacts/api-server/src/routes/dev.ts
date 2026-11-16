@@ -1,10 +1,10 @@
 import { Router } from "express";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { eq } from "drizzle-orm";
-import bcrypt from "bcryptjs";
 import { db, usersTable, nonConformityReportsTable } from "@workspace/db";
 import { logger as rootLogger } from "../lib/logger.js";
 import { requireAuth } from "../middleware/requireAuth.js";
+import { getWebhookSigningKey } from "../lib/webhookKey.js";
 
 const router = Router();
 const log = rootLogger.child({ fn: "dev-simulator" });
@@ -31,9 +31,9 @@ router.post("/dev/simulate-ncr-button", requireAuth, async (req, res): Promise<v
     return;
   }
 
-  const secret = process.env.NCR_WEBHOOK_SECRET ?? "";
+  const secret = getWebhookSigningKey();
   if (!secret) {
-    res.status(500).json({ error: "NCR_WEBHOOK_SECRET 미설정" });
+    res.status(500).json({ error: "서명 키 미설정" });
     return;
   }
 
@@ -91,7 +91,7 @@ router.post("/dev/simulate-ncr-button", requireAuth, async (req, res): Promise<v
   const to = updated?.qcStatus ?? from;
   const transitioned = to !== from;
 
-  log.info({ reportId, from, to, email, transitioned }, "simulation complete");
+  log.info({ reportId, from, to, actorId: actor.id, transitioned }, "simulation complete");
 
   res.json({
     ok: transitioned,
@@ -103,77 +103,5 @@ router.post("/dev/simulate-ncr-button", requireAuth, async (req, res): Promise<v
   });
 });
 
-/**
- * POST /dev/seed-users
- * 특장사업본부 인원을 DB에 등록한다 (없는 계정만).
- * Authorization: Bearer <SEED_TOKEN> 으로 보호된다.
- */
-router.post("/dev/seed-users", async (req, res): Promise<void> => {
-  const token = process.env.SEED_TOKEN;
-  if (!token) {
-    res.status(503).json({ error: "SEED_TOKEN 미설정" });
-    return;
-  }
-  const provided = (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
-  try {
-    if (!timingSafeEqual(Buffer.from(token), Buffer.from(provided))) throw new Error();
-  } catch {
-    res.status(401).json({ error: "인증 실패" });
-    return;
-  }
-
-  const USERS = [
-    { username: "iloveji0",     email: "iloveji0@soosan.co.kr",     displayName: "문상보",  deptCd: "A4CSH21100000", role: "worker" as const },
-    { username: "493086",       email: "493086@soosan.co.kr",       displayName: "최용규",  deptCd: "A4CSH21100000", role: "worker" as const },
-    { username: "azecom",       email: "azecom@soosan.co.kr",       displayName: "김영준",  deptCd: "A4CSH24103000", role: "worker" as const },
-    { username: "hn.yoon",      email: "hn.yoon@soosan.co.kr",      displayName: "윤홍노",  deptCd: "A4CSH24103000", role: "worker" as const },
-    { username: "hr.kim",       email: "hr.kim@soosan.co.kr",       displayName: "김홍래",  deptCd: "A4CSH24103000", role: "worker" as const },
-    { username: "lds124k",      email: "lds124k@soosan.co.kr",      displayName: "이대성",  deptCd: "A4CSH24103000", role: "worker" as const },
-    { username: "wj.lee",       email: "wj.lee@soosan.co.kr",       displayName: "이원진",  deptCd: "A4CSH24103000", role: "worker" as const },
-    { username: "jh.choi3",     email: "jh.choi3@soosan.co.kr",     displayName: "최지혜",  deptCd: "A4CSH24103000", role: "worker" as const },
-    { username: "sw.lee",       email: "sw.lee@soosan.co.kr",       displayName: "이세원",  deptCd: "A4CSH24104000", role: "worker" as const },
-    { username: "dlqudgns2504", email: "dlqudgns2504@soosan.co.kr", displayName: "이병훈",  deptCd: "A4CSH24104000", role: "worker" as const },
-    { username: "yoonsuk",      email: "yoonsuk@soosan.co.kr",      displayName: "이윤석",  deptCd: "A4CSH24104000", role: "worker" as const },
-    { username: "hk.lee",       email: "hk.lee@soosan.co.kr",       displayName: "이헌권",  deptCd: "A4CSH24104000", role: "worker" as const },
-    // 아산공장 특장개발팀 / 품질관리팀
-    { username: "prh78",        email: "prh78@soosan.co.kr",        displayName: "박래현",  deptCd: null, role: "worker" as const },
-    { username: "sh.park",      email: "sh.park@soosan.co.kr",      displayName: "박상현",  deptCd: null, role: "worker" as const },
-    { username: "jh.yun",       email: "jh.yun@soosan.co.kr",       displayName: "윤준혁",  deptCd: null, role: "worker" as const },
-    { username: "ku.lee",       email: "ku.lee@soosan.co.kr",       displayName: "이강욱",  deptCd: null, role: "worker" as const },
-    { username: "jw.lee",       email: "jw.lee@soosan.co.kr",       displayName: "이종원",  deptCd: null, role: "worker" as const },
-    { username: "gca2020",      email: "gca2020@soosan.co.kr",      displayName: "홍경남",  deptCd: null, role: "worker" as const },
-    { username: "khj",          email: "khj@soosan.co.kr",          displayName: "김회중",  deptCd: null, role: "worker" as const },
-    { username: "lyu7786",      email: "lyu7786@soosan.co.kr",      displayName: "류재성",  deptCd: null, role: "worker" as const },
-    { username: "psy0704",      email: "psy0704@soosan.co.kr",      displayName: "박성엽",  deptCd: null, role: "worker" as const },
-    { username: "bak333kr",     email: "bak333kr@soosan.co.kr",     displayName: "백승기",  deptCd: null, role: "worker" as const },
-    { username: "yjhun",        email: "yjhun@soosan.co.kr",        displayName: "이정훈",  deptCd: null, role: "worker" as const },
-  ];
-
-  const DEFAULT_PW = "soosan2024!";
-  const passwordHash = await bcrypt.hash(DEFAULT_PW, 10);
-
-  const results: { username: string; status: string }[] = [];
-
-  for (const u of USERS) {
-    const [existing] = await db.select({ id: usersTable.id })
-      .from(usersTable)
-      .where(eq(usersTable.email, u.email));
-
-    if (existing) {
-      results.push({ username: u.username, status: "skipped (already exists)" });
-      continue;
-    }
-
-    try {
-      await db.insert(usersTable).values({ ...u, passwordHash, isActive: true, notifyLevel: "to" });
-      results.push({ username: u.username, status: "created" });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      results.push({ username: u.username, status: `error: ${msg}` });
-    }
-  }
-
-  res.json({ ok: true, results });
-});
 
 export default router;

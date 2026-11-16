@@ -30,6 +30,11 @@ declare global {
 
 async function authorize(req: Request, res: Response, next: NextFunction, allowTemporary: boolean): Promise<void> {
   res.set("Cache-Control", "no-store");
+  // 공통 접근 게이트에서 이미 같은 요청을 인증했다면 DB 조회를 반복하지 않는다.
+  if (req.auth && req.auth.authMethod !== "temporary") {
+    next();
+    return;
+  }
   const header = req.headers.authorization;
   let payload: AuthPayload;
   if (!header?.startsWith("Bearer ") && cookie(req, SESSION_COOKIE)) {

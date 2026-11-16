@@ -34,6 +34,10 @@ python -m venv .venv
 - `db.database_url`: 비워두면 env `DATABASE_URL` → `PRIVATE/app_db.json` 순으로 탐색
 - `erp.*`: 아래 **캘리브레이션** 참고
 
+> **비밀값 보관 위치:** `erp.login_pw`, `db.database_url`, `api.secret` 은 Git 으로 관리되지 않는
+> `config/settings.local.json` 에 저장하세요. 프로그램이 두 파일을 합쳐 읽고, 웹 화면에서 저장하면
+> 비밀값은 자동으로 `settings.local.json` 으로 옮겨집니다. `settings.json` 에는 비밀값을 넣지 마세요.
+
 ### 공용 DB 사용 시 (`source: "db"`)
 `PRIVATE/app_db.json` 생성(이 폴더는 .gitignore됨):
 ```json

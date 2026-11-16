@@ -11,6 +11,7 @@ import {
   type MessageAction,
 } from "./sushantalk.js";
 import { logger as rootLogger } from "./logger.js";
+import { getWebhookSigningKey } from "./webhookKey.js";
 
 type QcStatus = "OPEN" | "IN_REVIEW" | "PENDING_COLLAB" | "RESOLVED" | "APPROVED" | "ERP_SYNCED";
 type UserRole = "admin" | "worker" | "reviewer" | "approver" | "collaborator";
@@ -60,7 +61,7 @@ function buildToActions(
   to: QcStatus,
   appUrl: string,
 ): MessageAction[] {
-  const secret = process.env.NCR_WEBHOOK_SECRET ?? "";
+  const secret = getWebhookSigningKey();
   if (!secret) return [];
 
   const reportId = report.id;

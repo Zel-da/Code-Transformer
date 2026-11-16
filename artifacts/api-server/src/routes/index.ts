@@ -15,8 +15,12 @@ import devRouter from "./dev";
 import feedbackRouter from "./feedback";
 import ssoRouter from "./sso";
 
+import { apiAccessGate } from "../middleware/apiAccessGate.js";
+
 const router: IRouter = Router();
 
+// 모든 API는 기본적으로 로그인 필요. 예외는 apiAccessGate 의 공개 목록만.
+router.use(apiAccessGate);
 router.use(healthRouter);
 router.use(storageRouter);
 router.use(authRouter);

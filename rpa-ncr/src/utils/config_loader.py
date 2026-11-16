@@ -9,6 +9,30 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+# 비밀값은 Git 으로 관리되는 settings.json 이 아니라 같은 폴더의
+# settings.local.json(.gitignore 대상)에 저장한다. 읽을 때는 두 파일을 합친다.
+LOCAL_OVERRIDE_NAME = "settings.local.json"
+SECRET_KEYS: tuple[tuple[str, str], ...] = (
+    ("erp", "login_pw"),
+    ("db", "database_url"),
+    ("api", "secret"),
+)
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    out = dict(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def _is_main_settings(path: Path) -> bool:
+    return path.name == "settings.json"
+
+
 class ConfigLoader:
     """JSON 설정 파일을 로드하고 저장하는 클래스."""
 
@@ -30,6 +54,13 @@ class ConfigLoader:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
 
+        if _is_main_settings(path):
+            local_path = path.with_name(LOCAL_OVERRIDE_NAME)
+            if local_path.exists():
+                with open(local_path, "r", encoding="utf-8") as f:
+                    data = _deep_merge(data, json.load(f))
+                logger.debug(f"로컬 비밀 설정 병합됨: {local_path}")
+
         if use_cache:
             cls._cache[key] = data
 
@@ -46,16 +77,36 @@ class ConfigLoader:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
 
+        to_write = data
+        if _is_main_settings(path):
+            # 비밀값은 settings.local.json 으로 분리하고 settings.json 에서는 비운다.
+            local_path = path.with_name(LOCAL_OVERRIDE_NAME)
+            local: dict[str, Any] = {}
+            if local_path.exists():
+                with open(local_path, "r", encoding="utf-8") as f:
+                    local = json.load(f)
+            to_write = json.loads(json.dumps(data))
+            for section, key in SECRET_KEYS:
+                sec = to_write.get(section)
+                if isinstance(sec, dict) and sec.get(key):
+                    local.setdefault(section, {})[key] = sec[key]
+                    sec[key] = ""
+            cls._atomic_write(local_path, local)
+
+        cls._atomic_write(path, to_write)
+
+        key = str(path.resolve())
+        cls._cache[key] = data
+        logger.debug(f"설정 파일 저장됨(원자적): {path}")
+
+    @staticmethod
+    def _atomic_write(path: Path, data: dict[str, Any]) -> None:
         tmp = path.with_suffix(path.suffix + ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
-
-        key = str(path.resolve())
-        cls._cache[key] = data
-        logger.debug(f"설정 파일 저장됨(원자적): {path}")
 
     @classmethod
     def clear_cache(cls) -> None:

@@ -227,6 +227,8 @@ router.put("/users/:id", requireAuth, async (req, res): Promise<void> => {
 
   if (req.auth!.role !== "admin") {
     delete updates.role;
+    // 이메일은 SSO 계정 연결·그룹웨어 로그인·수산톡 버튼 사용자 확인에 쓰이므로 관리자만 바꾼다.
+    delete updates.email;
   }
 
   const [user] = await db

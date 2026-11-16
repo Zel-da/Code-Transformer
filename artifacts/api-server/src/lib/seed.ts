@@ -74,6 +74,9 @@ export async function seedMasterData(): Promise<void> {
 }
 
 async function seedDefaultAdmin(): Promise<void> {
+  // 기본 관리자(admin / 알려진 비밀번호)는 개발 환경에서만 만든다.
+  // 운영에서 계정이 삭제되더라도 잘 알려진 비밀번호로 다시 생기지 않도록 한다.
+  if (process.env.NODE_ENV === "production") return;
   try {
     const hash = await bcrypt.hash("admin1234", 10);
     await db
