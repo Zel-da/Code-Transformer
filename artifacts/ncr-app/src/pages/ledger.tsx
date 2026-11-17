@@ -1,4 +1,5 @@
 import { canAccessQc } from "@/lib/qc-access";
+import { AttachmentGallery, getReportPhotos, getReportVideos } from "@/components/attachment-gallery";
 import { Layout } from "@/components/layout";
 import { CommentThread } from "@/components/comment-thread";
 import {
@@ -306,17 +307,15 @@ function ReportDetail({ reportId, onClose }: { reportId: number; onClose: () => 
         </p>
       </div>
 
-      {report.imageUrl && (
+      {(getReportPhotos(report).length > 0 || getReportVideos(report).length > 0) && (
         <div className="mt-3 overflow-hidden rounded-xl border border-[#F2F4F6]">
           <div className="bg-[#F8F9FA] px-3 py-2 flex items-center gap-2 border-b border-[#F2F4F6]">
             <ImageIcon className="h-3.5 w-3.5 text-[#8B95A1]" />
-            <span className="text-[11px] text-[#8B95A1]">첨부 사진</span>
+            <span className="text-[11px] text-[#8B95A1]">첨부 사진·동영상</span>
           </div>
-          <img
-            src={report.imageUrl.startsWith("/api") ? report.imageUrl : `/api/storage${report.imageUrl}`}
-            alt="불량 사진"
-            className="w-full h-auto object-contain max-h-72 bg-white"
-          />
+          <div className="p-3 bg-white">
+            <AttachmentGallery report={report} compact />
+          </div>
         </div>
       )}
 

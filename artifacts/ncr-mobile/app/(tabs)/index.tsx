@@ -22,6 +22,7 @@ import {
   useListPlants,
   useListProcesses,
   useRequestUploadUrl,
+  useGetUploadLimits,
 } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/auth";
 import { useColors } from "@/hooks/useColors";
@@ -33,6 +34,63 @@ const ACTION_DIRECTIONS = [
   "업체 반출 및 수정 입고",
 ] as const;
 type ActionDirection = (typeof ACTION_DIRECTIONS)[number];
+
+// 사진·동영상 첨부 (2026-11 화성 미팅: 소음·작동 상태 확인용 동영상, 합산 10개)
+type MobileAttachment = {
+  uri: string;
+  kind: "image" | "video";
+  mimeType: string;
+  size: number | null;
+  name: string;
+};
+
+const DEFAULT_LIMITS = {
+  maxAttachments: 10,
+  maxVideoBytes: 100 * 1024 * 1024,
+  allowedVideoTypes: ["video/mp4", "video/quicktime", "video/webm"],
+};
+
+function formatMb(bytes: number): string {
+  return `${Math.round(bytes / (1024 * 1024))}MB`;
+}
+
+function toAttachment(asset: ImagePicker.ImagePickerAsset): MobileAttachment {
+  const isVideo = asset.type === "video" || (asset.mimeType ?? "").startsWith("video/");
+  const name = asset.fileName ?? asset.uri.split("/").pop() ?? (isVideo ? "video.mp4" : "photo.jpg");
+  let mimeType = asset.mimeType ?? "";
+  if (!mimeType) {
+    const ext = name.split(".").pop()?.toLowerCase();
+    mimeType = isVideo
+      ? ext === "mov" ? "video/quicktime" : ext === "webm" ? "video/webm" : "video/mp4"
+      : "image/jpeg";
+  }
+  return { uri: asset.uri, kind: isVideo ? "video" : "image", mimeType, size: asset.fileSize ?? null, name };
+}
+
+/** 서명 URL 로 PUT 업로드하며 진행률을 알려준다 (fetch 는 업로드 진행률 미지원). */
+function putWithProgress(
+  url: string,
+  body: Blob,
+  contentType: string,
+  onProgress: (loaded: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Content-Type", contentType);
+    xhr.upload.onprogress = (e) => onProgress(e.loaded);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress(body.size);
+        resolve();
+      } else {
+        reject(new Error(`업로드 실패 (${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("네트워크 오류로 업로드에 실패했습니다."));
+    xhr.send(body);
+  });
+}
 
 interface FormState {
   itemCode: string;
@@ -50,8 +108,7 @@ interface FormState {
   actionDirection: ActionDirection | "";
   description: string;
   defectQty: string;
-  imageUri: string | null;
-  imageUrl: string | null;
+  attachments: MobileAttachment[];
 }
 
 const INITIAL_FORM: FormState = {
@@ -68,8 +125,7 @@ const INITIAL_FORM: FormState = {
   actionDirection: "",
   description: "",
   defectQty: "",
-  imageUri: null,
-  imageUrl: null,
+  attachments: [],
 };
 
 export default function SubmitScreen() {
@@ -80,6 +136,7 @@ export default function SubmitScreen() {
 
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [itemSearchOpen, setItemSearchOpen] = useState(false);
 
@@ -108,52 +165,109 @@ export default function SubmitScreen() {
   const createReport = useCreateReport();
   const requestUploadUrl = useRequestUploadUrl();
 
-  const uploadImage = useCallback(
-    async (uri: string): Promise<string> => {
-      const name = `ncr-${Date.now()}.jpg`;
-      const blob = await (await fetch(uri)).blob();
-      const res = await requestUploadUrl.mutateAsync({
-        data: { name, contentType: "image/jpeg", size: blob.size },
-      });
+  const { data: uploadLimitsData } = useGetUploadLimits();
+  const limits = uploadLimitsData ?? DEFAULT_LIMITS;
 
-      const uploadRes = await fetch(res.uploadURL, {
-        method: "PUT",
-        headers: { "Content-Type": "image/jpeg" },
-        body: blob,
-      });
-      if (!uploadRes.ok) {
-        throw new Error(`Image upload failed: ${uploadRes.status}`);
+  // 형식·용량·개수 검사 후 첨부 목록에 추가
+  const addAssets = useCallback(
+    (assets: ImagePicker.ImagePickerAsset[]) => {
+      const rejected: string[] = [];
+      const accepted: MobileAttachment[] = [];
+      for (const asset of assets) {
+        const a = toAttachment(asset);
+        if (a.kind === "video") {
+          if (!limits.allowedVideoTypes.includes(a.mimeType)) {
+            rejected.push(`${a.name}: 지원하지 않는 형식 (MP4·MOV·WEBM만 가능)`);
+            continue;
+          }
+          if (a.size != null && a.size > limits.maxVideoBytes) {
+            rejected.push(`${a.name}: ${formatMb(a.size)} — 1개당 최대 ${formatMb(limits.maxVideoBytes)}. 짧게 다시 촬영해 주세요.`);
+            continue;
+          }
+        }
+        accepted.push(a);
       }
-      return res.objectPath;
+      setForm((f) => {
+        const remaining = limits.maxAttachments - f.attachments.length;
+        if (accepted.length > remaining) {
+          rejected.push(`사진·동영상은 합쳐서 최대 ${limits.maxAttachments}개까지 첨부할 수 있습니다.`);
+        }
+        return { ...f, attachments: [...f.attachments, ...accepted.slice(0, Math.max(0, remaining))] };
+      });
+      if (rejected.length > 0) {
+        Alert.alert("첨부할 수 없는 파일", rejected.join("\n"));
+      }
     },
-    [requestUploadUrl]
+    [limits],
   );
 
-  const pickImage = useCallback(async () => {
+  const pickFromLibrary = useCallback(async () => {
+    const remaining = limits.maxAttachments - form.attachments.length;
+    if (remaining <= 0) return;
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
+      mediaTypes: ["images", "videos"],
+      allowsMultipleSelection: true,
+      selectionLimit: remaining,
       quality: 0.7,
       allowsEditing: false,
     });
-    if (!result.canceled && result.assets[0]) {
-      setForm((f) => ({ ...f, imageUri: result.assets[0].uri, imageUrl: null }));
-    }
-  }, []);
+    if (!result.canceled) addAssets(result.assets);
+  }, [addAssets, form.attachments.length, limits.maxAttachments]);
 
-  const takePhoto = useCallback(async () => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert("권한 필요", "카메라 사용 권한이 필요합니다.");
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.7,
-      allowsEditing: false,
-    });
-    if (!result.canceled && result.assets[0]) {
-      setForm((f) => ({ ...f, imageUri: result.assets[0].uri, imageUrl: null }));
-    }
-  }, []);
+  const capture = useCallback(
+    async (kind: "image" | "video") => {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert("권한 필요", "카메라 사용 권한이 필요합니다.");
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync(
+        kind === "video"
+          ? {
+              mediaTypes: ["videos"],
+              videoMaxDuration: 60,
+              videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
+            }
+          : { mediaTypes: ["images"], quality: 0.7, allowsEditing: false },
+      );
+      if (!result.canceled) addAssets(result.assets);
+    },
+    [addAssets],
+  );
+
+  // 첨부를 순서대로 올리며 전체 진행률 갱신. 실제 크기는 업로드 직전에 다시 검사한다.
+  const uploadAttachments = useCallback(
+    async (items: MobileAttachment[]): Promise<{ imageUrls: string[]; videoUrls: string[] }> => {
+      const blobs = await Promise.all(items.map(async (a) => (await fetch(a.uri)).blob()));
+      blobs.forEach((b, i) => {
+        const a = items[i]!;
+        if (a.kind === "video" && b.size > limits.maxVideoBytes) {
+          throw new Error(`${a.name}: 동영상 용량(${formatMb(b.size)})이 한도 ${formatMb(limits.maxVideoBytes)}를 넘습니다.`);
+        }
+      });
+      const total = blobs.reduce((sum, b) => sum + b.size, 0);
+      const loadedPer = blobs.map(() => 0);
+      setUploadProgress({ loaded: 0, total });
+      const imageUrls: string[] = [];
+      const videoUrls: string[] = [];
+      for (let i = 0; i < items.length; i++) {
+        const a = items[i]!;
+        const blob = blobs[i]!;
+        const res = await requestUploadUrl.mutateAsync({
+          data: { name: a.name, contentType: a.mimeType, size: blob.size },
+        });
+        await putWithProgress(res.uploadURL, blob, a.mimeType, (loaded) => {
+          loadedPer[i] = loaded;
+          setUploadProgress({ loaded: loadedPer.reduce((x, y) => x + y, 0), total });
+        });
+        const url = `/api/storage${res.objectPath}`;
+        if (a.kind === "video") videoUrls.push(url);
+        else imageUrls.push(url);
+      }
+      return { imageUrls, videoUrls };
+    },
+    [limits.maxVideoBytes, requestUploadUrl],
+  );
 
   const isHwaseong = form.plantCd === "SH00";
 
@@ -182,10 +296,7 @@ export default function SubmitScreen() {
     }
     try {
       setUploading(true);
-      let imageUrl: string | null = null;
-      if (form.imageUri) {
-        imageUrl = await uploadImage(form.imageUri);
-      }
+      const { imageUrls, videoUrls } = await uploadAttachments(form.attachments);
 
       // 화성 폴백: itemCode 가 비면 modelName, 그것도 없으면 "미정" (QC 승인 시 가드가 차단).
       // description 앞에 "[부품: X] " prepend 로 QC 목록에서 즉시 어느 부품인지 보이게.
@@ -205,7 +316,9 @@ export default function SubmitScreen() {
           processName: form.processName,
           defectType: form.defectType,
           description: effectiveDescription,
-          imageUrl,
+          imageUrl: imageUrls[0] ?? null,
+          imageUrls: imageUrls.length > 0 ? imageUrls : null,
+          videoUrls: videoUrls.length > 0 ? videoUrls : null,
           plantCd: form.plantCd,
           processCd: form.processCd,
           flawTypeCd: form.flawTypeCd,
@@ -218,14 +331,18 @@ export default function SubmitScreen() {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setSubmitted(true);
       setUploading(false);
+      setUploadProgress(null);
       setTimeout(() => {
         setForm(INITIAL_FORM);
         setSubmitted(false);
         scrollRef.current?.scrollTo({ y: 0, animated: true });
       }, 2000);
-    } catch {
+    } catch (e: unknown) {
       setUploading(false);
-      Alert.alert("오류", "보고서 제출에 실패했습니다. 다시 시도하세요.");
+      setUploadProgress(null);
+      const serverMsg = (e as { data?: { error?: string } | null })?.data?.error;
+      const plainMsg = e instanceof Error && /업로드|용량|네트워크/.test(e.message) ? e.message : null;
+      Alert.alert("오류", serverMsg ?? plainMsg ?? "보고서 제출에 실패했습니다. 다시 시도하세요.");
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     }
   };
@@ -509,33 +626,74 @@ export default function SubmitScreen() {
       </View>
 
       <View style={s.section}>
-        <Text style={s.sectionLabel}>사진</Text>
-        {form.imageUri ? (
-          <View style={s.imagePreviewWrap}>
-            <Image
-              source={{ uri: form.imageUri }}
-              style={s.imagePreview}
-              resizeMode="cover"
-            />
-            <Pressable
-              style={s.removeImageBtn}
-              onPress={() => setForm((f) => ({ ...f, imageUri: null, imageUrl: null }))}
-            >
-              <Ionicons name="close" size={16} color={colors.primaryForeground} />
-            </Pressable>
+        <Text style={s.sectionLabel}>
+          사진·동영상 {form.attachments.length > 0 ? `(${form.attachments.length}/${limits.maxAttachments})` : ""}
+        </Text>
+        {form.attachments.length > 0 && (
+          <View style={s.attachGrid}>
+            {form.attachments.map((a, idx) => (
+              <View key={a.uri + idx} style={s.attachTile}>
+                {a.kind === "video" ? (
+                  <View style={[s.attachThumb, s.videoThumb]}>
+                    <Ionicons name="videocam" size={26} color="#fff" />
+                    <Text style={s.videoThumbText}>
+                      동영상{a.size != null ? ` · ${formatMb(a.size)}` : ""}
+                    </Text>
+                  </View>
+                ) : (
+                  <Image source={{ uri: a.uri }} style={s.attachThumb} resizeMode="cover" />
+                )}
+                <Pressable
+                  style={s.removeImageBtn}
+                  disabled={uploading}
+                  onPress={() =>
+                    setForm((f) => ({ ...f, attachments: f.attachments.filter((_, i) => i !== idx) }))
+                  }
+                  testID={`remove-attachment-${idx}`}
+                >
+                  <Ionicons name="close" size={16} color={colors.primaryForeground} />
+                </Pressable>
+              </View>
+            ))}
           </View>
-        ) : (
+        )}
+        {form.attachments.length < limits.maxAttachments && (
           <View style={s.imageButtons}>
             {Platform.OS !== "web" && (
-              <TouchableOpacity style={s.imageBtn} onPress={takePhoto} testID="camera-button">
+              <TouchableOpacity style={s.imageBtn} onPress={() => capture("image")} testID="camera-button">
                 <MaterialIcons name="camera-alt" size={22} color={colors.primary} />
-                <Text style={s.imageBtnText}>촬영</Text>
+                <Text style={s.imageBtnText}>사진 촬영</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity style={s.imageBtn} onPress={pickImage} testID="gallery-button">
+            {Platform.OS !== "web" && (
+              <TouchableOpacity style={s.imageBtn} onPress={() => capture("video")} testID="video-button">
+                <Ionicons name="videocam-outline" size={22} color={colors.primary} />
+                <Text style={s.imageBtnText}>동영상 촬영</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity style={s.imageBtn} onPress={pickFromLibrary} testID="gallery-button">
               <Ionicons name="images-outline" size={22} color={colors.primary} />
               <Text style={s.imageBtnText}>갤러리</Text>
             </TouchableOpacity>
+          </View>
+        )}
+        <Text style={s.attachHint}>
+          합쳐서 최대 {limits.maxAttachments}개 · 동영상 1개당 {formatMb(limits.maxVideoBytes)}까지 (최대 60초 촬영)
+        </Text>
+        {uploadProgress && uploadProgress.total > 0 && (
+          <View style={s.progressWrap} testID="upload-progress">
+            <Text style={s.progressText}>
+              첨부 올리는 중… {Math.min(100, Math.round((uploadProgress.loaded / uploadProgress.total) * 100))}% (
+              {formatMb(uploadProgress.loaded)} / {formatMb(uploadProgress.total)})
+            </Text>
+            <View style={s.progressTrack}>
+              <View
+                style={[
+                  s.progressFill,
+                  { width: `${Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100)}%` },
+                ]}
+              />
+            </View>
           </View>
         )}
       </View>
@@ -711,23 +869,66 @@ function makeStyles(colors: ReturnType<typeof useColors>, topPad: number) {
       height: 100,
       paddingTop: 12,
     },
-    imagePreviewWrap: {
+    attachGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+      marginBottom: 10,
+    },
+    attachTile: {
       position: "relative",
+      width: "31%",
+      aspectRatio: 1,
       borderRadius: colors.radius,
       overflow: "hidden",
-      height: 180,
     },
-    imagePreview: {
+    attachThumb: {
       width: "100%",
       height: "100%",
     },
+    videoThumb: {
+      backgroundColor: "#111",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 4,
+    },
+    videoThumbText: {
+      color: "#fff",
+      fontSize: 11,
+      fontFamily: "Inter_600SemiBold",
+    },
+    attachHint: {
+      marginTop: 8,
+      fontSize: 12,
+      color: colors.mutedForeground,
+      fontFamily: "Inter_400Regular",
+    },
+    progressWrap: {
+      marginTop: 10,
+      gap: 6,
+    },
+    progressText: {
+      fontSize: 12,
+      color: colors.foreground,
+      fontFamily: "Inter_600SemiBold",
+    },
+    progressTrack: {
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: colors.muted,
+      overflow: "hidden",
+    },
+    progressFill: {
+      height: "100%",
+      backgroundColor: colors.primary,
+    },
     removeImageBtn: {
       position: "absolute",
-      top: 8,
-      right: 8,
-      width: 28,
-      height: 28,
-      borderRadius: 14,
+      top: 4,
+      right: 4,
+      width: 24,
+      height: 24,
+      borderRadius: 12,
       backgroundColor: colors.foreground,
       alignItems: "center",
       justifyContent: "center",

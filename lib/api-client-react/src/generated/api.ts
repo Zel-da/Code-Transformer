@@ -61,6 +61,7 @@ import type {
   UpdateStatusBody,
   UpdateSyncStatusBody,
   UpdateUserBody,
+  UploadLimits,
   UploadUrlRequest,
   UploadUrlResponse,
   UserProfile,
@@ -2438,6 +2439,81 @@ export const useTriggerRpa = <
 > => {
   return useMutation(getTriggerRpaMutationOptions(options));
 };
+
+/**
+ * @summary 첨부 파일 업로드 한도 (개수·용량·허용 형식)
+ */
+export const getGetUploadLimitsUrl = () => {
+  return `/api/storage/upload-limits`;
+};
+
+export const getUploadLimits = async (
+  options?: RequestInit,
+): Promise<UploadLimits> => {
+  return customFetch<UploadLimits>(getGetUploadLimitsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetUploadLimitsQueryKey = () => {
+  return [`/api/storage/upload-limits`] as const;
+};
+
+export const getGetUploadLimitsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getUploadLimits>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getUploadLimits>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetUploadLimitsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getUploadLimits>>> = ({
+    signal,
+  }) => getUploadLimits({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getUploadLimits>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetUploadLimitsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getUploadLimits>>
+>;
+export type GetUploadLimitsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary 첨부 파일 업로드 한도 (개수·용량·허용 형식)
+ */
+
+export function useGetUploadLimits<
+  TData = Awaited<ReturnType<typeof getUploadLimits>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getUploadLimits>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetUploadLimitsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * Returns a presigned GCS URL for direct upload. The client sends JSON

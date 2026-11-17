@@ -29,7 +29,14 @@
       ],
       "expo-font",
       "expo-web-browser",
-      "expo-image-picker"
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "부적합 사진·동영상을 첨부하려면 사진 보관함 접근이 필요합니다.",
+          "cameraPermission": "부적합 부위를 촬영하려면 카메라 권한이 필요합니다.",
+          "microphonePermission": "작동 소음을 동영상으로 녹화하려면 마이크 권한이 필요합니다."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

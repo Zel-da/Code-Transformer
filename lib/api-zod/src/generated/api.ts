@@ -188,6 +188,10 @@ export const ListReportsResponse = zod.object({
         .array(zod.string())
         .nullish()
         .describe("첨부 사진 URL 목록"),
+      videoUrls: zod
+        .array(zod.string())
+        .nullish()
+        .describe("첨부 동영상 URL 목록 (사진과 합산 최대 10개)"),
       judgmentResult: zod
         .string()
         .nullish()
@@ -287,6 +291,10 @@ export const CreateReportBody = zod.object({
   managerCd: zod.string().nullish().describe("담당자 코드"),
   managerNm: zod.string().nullish().describe("담당자명"),
   imageUrls: zod.array(zod.string()).nullish().describe("첨부 사진 URL 목록"),
+  videoUrls: zod
+    .array(zod.string())
+    .nullish()
+    .describe("첨부 동영상 URL 목록 (사진과 합산 최대 10개)"),
   partCode: zod.string().nullish().describe("부품코드"),
 });
 
@@ -387,6 +395,10 @@ export const ListPendingReportsResponseItem = zod.object({
     ),
   qcCorrectiveResult: zod.string().nullish().describe("QC 조치결과 상세 내용"),
   imageUrls: zod.array(zod.string()).nullish().describe("첨부 사진 URL 목록"),
+  videoUrls: zod
+    .array(zod.string())
+    .nullish()
+    .describe("첨부 동영상 URL 목록 (사진과 합산 최대 10개)"),
   judgmentResult: zod
     .string()
     .nullish()
@@ -647,6 +659,10 @@ export const UpdateReportResponse = zod.object({
     ),
   qcCorrectiveResult: zod.string().nullish().describe("QC 조치결과 상세 내용"),
   imageUrls: zod.array(zod.string()).nullish().describe("첨부 사진 URL 목록"),
+  videoUrls: zod
+    .array(zod.string())
+    .nullish()
+    .describe("첨부 동영상 URL 목록 (사진과 합산 최대 10개)"),
   judgmentResult: zod
     .string()
     .nullish()
@@ -771,6 +787,10 @@ export const GetReportResponse = zod.object({
     ),
   qcCorrectiveResult: zod.string().nullish().describe("QC 조치결과 상세 내용"),
   imageUrls: zod.array(zod.string()).nullish().describe("첨부 사진 URL 목록"),
+  videoUrls: zod
+    .array(zod.string())
+    .nullish()
+    .describe("첨부 동영상 URL 목록 (사진과 합산 최대 10개)"),
   judgmentResult: zod
     .string()
     .nullish()
@@ -903,6 +923,10 @@ export const UpdateReportSyncStatusResponse = zod.object({
     ),
   qcCorrectiveResult: zod.string().nullish().describe("QC 조치결과 상세 내용"),
   imageUrls: zod.array(zod.string()).nullish().describe("첨부 사진 URL 목록"),
+  videoUrls: zod
+    .array(zod.string())
+    .nullish()
+    .describe("첨부 동영상 URL 목록 (사진과 합산 최대 10개)"),
   judgmentResult: zod
     .string()
     .nullish()
@@ -1079,6 +1103,10 @@ export const UpdateReportQcResponse = zod.object({
     ),
   qcCorrectiveResult: zod.string().nullish().describe("QC 조치결과 상세 내용"),
   imageUrls: zod.array(zod.string()).nullish().describe("첨부 사진 URL 목록"),
+  videoUrls: zod
+    .array(zod.string())
+    .nullish()
+    .describe("첨부 동영상 URL 목록 (사진과 합산 최대 10개)"),
   judgmentResult: zod
     .string()
     .nullish()
@@ -1218,6 +1246,10 @@ export const UpdateReportStatusResponse = zod.object({
     ),
   qcCorrectiveResult: zod.string().nullish().describe("QC 조치결과 상세 내용"),
   imageUrls: zod.array(zod.string()).nullish().describe("첨부 사진 URL 목록"),
+  videoUrls: zod
+    .array(zod.string())
+    .nullish()
+    .describe("첨부 동영상 URL 목록 (사진과 합산 최대 10개)"),
   judgmentResult: zod
     .string()
     .nullish()
@@ -1357,6 +1389,10 @@ export const SubmitQcActionResponse = zod.object({
     ),
   qcCorrectiveResult: zod.string().nullish().describe("QC 조치결과 상세 내용"),
   imageUrls: zod.array(zod.string()).nullish().describe("첨부 사진 URL 목록"),
+  videoUrls: zod
+    .array(zod.string())
+    .nullish()
+    .describe("첨부 동영상 URL 목록 (사진과 합산 최대 10개)"),
   judgmentResult: zod
     .string()
     .nullish()
@@ -1585,6 +1621,10 @@ export const TriggerRpaResponse = zod.object({
         .array(zod.string())
         .nullish()
         .describe("첨부 사진 URL 목록"),
+      videoUrls: zod
+        .array(zod.string())
+        .nullish()
+        .describe("첨부 동영상 URL 목록 (사진과 합산 최대 10개)"),
       judgmentResult: zod
         .string()
         .nullish()
@@ -1635,6 +1675,18 @@ export const TriggerRpaResponse = zod.object({
       excludeFromErp: zod.boolean().nullish().describe("ERP 동기화 제외 여부"),
     }),
   ),
+});
+
+/**
+ * @summary 첨부 파일 업로드 한도 (개수·용량·허용 형식)
+ */
+export const GetUploadLimitsResponse = zod.object({
+  maxAttachments: zod.number().describe("사진+동영상 합산 최대 개수"),
+  maxVideoBytes: zod.number().describe("동영상 1개당 최대 용량(바이트)"),
+  maxImageBytes: zod
+    .number()
+    .describe("사진·문서 1개당 최대 용량(바이트, 업로드 파일 기준)"),
+  allowedVideoTypes: zod.array(zod.string()).describe("허용 동영상 MIME 목록"),
 });
 
 /**

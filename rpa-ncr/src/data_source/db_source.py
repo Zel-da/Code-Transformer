@@ -58,6 +58,9 @@ _OPTIONAL_NON_CONFORMITY_COLS: tuple[tuple[str, str], ...] = (
     ("manager_cd",         "managerCd"),
     ("manager_nm",         "managerNm"),
     ("ncr_number",         "ncrNumber"),
+    # 첨부 (사진 여러 장 + 동영상) — RPA 가 ERP 입력 후 PC 폴더로 내려받음
+    ("image_urls",         "imageUrls"),
+    ("video_urls",         "videoUrls"),
     # 부적합판정등록(S) — QC 분석 필드 (Replit 웹폼 QC 페이지 저장분)
     ("claim_status",              "claimStatus"),
     ("parts_cost",                "partsCost"),

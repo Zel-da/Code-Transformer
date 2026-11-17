@@ -14,7 +14,7 @@ logger = get_logger(__name__)
 # 데이터 소스가 제공하는 정규(camelCase) 필드 목록
 CANONICAL_FIELDS: tuple[str, ...] = (
     "id", "ncrNumber", "reportDate", "itemCode", "modelName", "processName", "defectType",
-    "description", "imageUrl", "syncStatus", "registrantName", "ncrType",
+    "description", "imageUrl", "imageUrls", "videoUrls", "syncStatus", "registrantName", "ncrType",
     "factory", "shipmentUnit", "lostManHours", "defectQty", "occurrenceDate",
     "issuingTeam", "plantCd", "processCd", "flawTypeCd", "deptCd",
     "ncrGbnCd", "vendorCd", "vendorNm", "productType",

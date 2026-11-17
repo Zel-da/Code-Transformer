@@ -213,6 +213,11 @@ export interface Report {
    */
   imageUrls?: string[] | null;
   /**
+   * 첨부 동영상 URL 목록 (사진과 합산 최대 10개)
+   * @nullable
+   */
+  videoUrls?: string[] | null;
+  /**
    * 판정결과 (폐기/특채/수리후특채/적합품판정/신품교환)
    * @nullable
    */
@@ -428,6 +433,11 @@ export interface CreateReportBody {
    * @nullable
    */
   imageUrls?: string[] | null;
+  /**
+   * 첨부 동영상 URL 목록 (사진과 합산 최대 10개)
+   * @nullable
+   */
+  videoUrls?: string[] | null;
   /**
    * 부품코드
    * @nullable
@@ -837,6 +847,17 @@ export interface UploadUrlRequest {
   size: number;
   /** @minLength 1 */
   contentType: string;
+}
+
+export interface UploadLimits {
+  /** 사진+동영상 합산 최대 개수 */
+  maxAttachments: number;
+  /** 동영상 1개당 최대 용량(바이트) */
+  maxVideoBytes: number;
+  /** 사진·문서 1개당 최대 용량(바이트, 업로드 파일 기준) */
+  maxImageBytes: number;
+  /** 허용 동영상 MIME 목록 */
+  allowedVideoTypes: string[];
 }
 
 export interface UploadUrlResponse {

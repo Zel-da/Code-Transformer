@@ -875,6 +875,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/RpaRunResult"
 
+  /storage/upload-limits:
+    get:
+      tags: [storage]
+      operationId: getUploadLimits
+      summary: 첨부 파일 업로드 한도 (개수·용량·허용 형식)
+      responses:
+        '200':
+          description: 현재 서버 설정의 업로드 한도
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadLimits'
+
   /storage/uploads/request-url:
     post:
       tags: [storage]
@@ -1601,6 +1614,11 @@ components:
           items:
             type: string
           description: "첨부 사진 URL 목록"
+        videoUrls:
+          type: ["array", "null"]
+          items:
+            type: string
+          description: "첨부 동영상 URL 목록 (사진과 합산 최대 10개)"
         judgmentResult:
           type: ["string", "null"]
           description: "판정결과 (폐기/특채/수리후특채/적합품판정/신품교환)"
@@ -1788,6 +1806,11 @@ components:
           items:
             type: string
           description: "첨부 사진 URL 목록"
+        videoUrls:
+          type: ["array", "null"]
+          items:
+            type: string
+          description: "첨부 동영상 URL 목록 (사진과 합산 최대 10개)"
         partCode:
           type: ["string", "null"]
           description: "부품코드"
@@ -2143,6 +2166,25 @@ components:
         contentType:
           type: string
           minLength: 1
+
+    UploadLimits:
+      type: object
+      required: [maxAttachments, maxVideoBytes, maxImageBytes, allowedVideoTypes]
+      properties:
+        maxAttachments:
+          type: integer
+          description: 사진+동영상 합산 최대 개수
+        maxVideoBytes:
+          type: integer
+          description: 동영상 1개당 최대 용량(바이트)
+        maxImageBytes:
+          type: integer
+          description: 사진·문서 1개당 최대 용량(바이트, 업로드 파일 기준)
+        allowedVideoTypes:
+          type: array
+          items:
+            type: string
+          description: 허용 동영상 MIME 목록
 
     UploadUrlResponse:
       type: object

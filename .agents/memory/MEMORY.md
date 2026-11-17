@@ -3,3 +3,4 @@
 - [ERP 전송 품번 가드](erp-item-code-guard.md) — 임시 품번 차단은 웹 승인·수산톡 승인·RPA API·rpa-ncr DB 조회 모든 경로에 같이 걸어야 함.
 - [QC 검토 작업 원칙](qc-review-policy.md) — QC 담당자가 기존 보고서를 수정하는 흐름이며, 삭제는 검토 중에만 제한적으로 허용.
 - [API 보안 기본 원칙](api-security-baseline.md) — /api 기본 로그인 필요(공개 예외 목록제), 비밀값은 .replit 금지, 노출된 기본 비번 차단.
+- [API 코드 생성 orval 버전](api-codegen-orval-version.md) — api-zod 는 zod 3 기반; 최신 orval 로 생성하면 깨짐, 구버전(8.5.x)과 맞출 것.

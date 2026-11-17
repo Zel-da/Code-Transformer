@@ -123,6 +123,12 @@ def _process_batch(source, settings, report_id: int | None) -> dict:
                 continue
             source.mark_completed(report.id)
             completed += 1
+            # 첨부(사진·동영상) PC 폴더로 내려받기 — 실패해도 입력 결과에는 영향 없음
+            try:
+                from src.rpa.attachments import prepare_attachments
+                prepare_attachments(report, settings)
+            except Exception as ae:
+                logger.warning("보고 #%s 첨부 내려받기 실패: %s", report.id, ae)
     finally:
         connector.disconnect()
 

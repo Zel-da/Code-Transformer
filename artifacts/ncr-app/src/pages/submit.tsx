@@ -10,6 +10,7 @@ import { useAuth } from "@/contexts/auth";
 import {
   useListProcesses,
   useRequestUploadUrl,
+  useGetUploadLimits,
   useCreateReport,
   getListReportsQueryKey,
   getGetReportStatsQueryKey,
@@ -17,12 +18,21 @@ import {
 } from "@workspace/api-client-react";
 import { compressImage } from "@/lib/image-compression";
 import {
+  DEFAULT_UPLOAD_LIMITS,
+  checkVideo,
+  formatBytes,
+  isVideoFile,
+  putWithProgress,
+  resolveVideoType,
+} from "@/lib/attachments";
+import {
   Form,
   FormField,
 } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 import {
   Camera,
+  Video,
   Loader2,
   CheckCircle2,
   X,
@@ -155,14 +165,23 @@ function GroupDivider({ title }: { title: string }) {
 }
 
 
+type PendingAttachment = {
+  file: File;
+  kind: "image" | "video";
+  preview: string;
+  contentType: string;
+};
+
 export default function SubmitReport() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
   const { user } = useAuth();
 
-  const [photos, setPhotos] = useState<File[]>([]);
-  const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
+  // 사진·동영상 첨부 (합산 최대 개수는 서버 설정값)
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -295,46 +314,106 @@ export default function SubmitReport() {
     setErpSearchHogi("");
   };
 
-  const MAX_PHOTOS = 10;
+  const { data: uploadLimitsData } = useGetUploadLimits();
+  const uploadLimits = uploadLimitsData ?? DEFAULT_UPLOAD_LIMITS;
+  const MAX_ATTACHMENTS = uploadLimits.maxAttachments;
+  const photoCount = attachments.filter((a) => a.kind === "image").length;
+  const videoCount = attachments.length - photoCount;
 
-  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAttachmentSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
-    if (files.length === 0) return;
-    const remaining = MAX_PHOTOS - photos.length;
-    const toAdd = files.slice(0, remaining);
-    if (files.length > remaining) {
-      toast({ title: `최대 ${MAX_PHOTOS}장까지 첨부 가능합니다`, description: `${remaining}장만 추가됩니다.` });
-    }
-    try {
-      const compressed = await Promise.all(toAdd.map((f) => compressImage(f, 500)));
-      setPhotos((prev) => [...prev, ...compressed]);
-      setPhotoPreviews((prev) => [...prev, ...compressed.map((f) => URL.createObjectURL(f))]);
-    } catch {
-      toast({ title: "오류", description: "이미지 처리 중 문제가 발생했습니다.", variant: "destructive" });
-    }
     e.target.value = "";
+    if (files.length === 0) return;
+
+    // 동영상은 형식·용량을 먼저 검사해 한도를 넘는 파일은 안내 후 제외
+    const rejected: string[] = [];
+    const accepted = files.filter((f) => {
+      if (!isVideoFile(f) && !f.type.startsWith("image/") && !/\.(mov|mp4|webm)$/i.test(f.name)) {
+        rejected.push(`${f.name}: 사진 또는 동영상 파일만 첨부할 수 있습니다.`);
+        return false;
+      }
+      if (isVideoFile(f) || /\.(mov|mp4|webm)$/i.test(f.name)) {
+        const problem = checkVideo(f, uploadLimits);
+        if (problem) {
+          rejected.push(problem);
+          return false;
+        }
+      }
+      return true;
+    });
+    if (rejected.length > 0) {
+      toast({ title: "첨부할 수 없는 파일", description: rejected.join("\n"), variant: "destructive" });
+    }
+
+    const remaining = MAX_ATTACHMENTS - attachments.length;
+    const toAdd = accepted.slice(0, Math.max(0, remaining));
+    if (accepted.length > remaining) {
+      toast({
+        title: `사진·동영상은 합쳐서 최대 ${MAX_ATTACHMENTS}개까지 첨부할 수 있습니다`,
+        description: `${Math.max(0, remaining)}개만 추가됩니다.`,
+      });
+    }
+    if (toAdd.length === 0) return;
+
+    try {
+      const prepared = await Promise.all(
+        toAdd.map(async (f): Promise<PendingAttachment> => {
+          if (isVideoFile(f) || /\.(mov|mp4|webm)$/i.test(f.name)) {
+            // 동영상은 압축하지 않고 원본 그대로 올린다
+            return { file: f, kind: "video", preview: URL.createObjectURL(f), contentType: resolveVideoType(f) };
+          }
+          const compressed = await compressImage(f, 500);
+          return { file: compressed, kind: "image", preview: URL.createObjectURL(compressed), contentType: compressed.type || "image/jpeg" };
+        }),
+      );
+      setAttachments((prev) => [...prev, ...prepared]);
+    } catch {
+      toast({ title: "오류", description: "파일 처리 중 문제가 발생했습니다.", variant: "destructive" });
+    }
   };
 
-  const removePhoto = (idx: number) => {
-    setPhotos((prev) => prev.filter((_, i) => i !== idx));
-    setPhotoPreviews((prev) => prev.filter((_, i) => i !== idx));
+  const removeAttachment = (idx: number) => {
+    setAttachments((prev) => {
+      const target = prev[idx];
+      if (target) URL.revokeObjectURL(target.preview);
+      return prev.filter((_, i) => i !== idx);
+    });
   };
 
-  const uploadPhoto = async (file: File): Promise<string | null> => {
-    const { uploadURL, objectPath } = await requestUploadUrl.mutateAsync({
-      data: {
-        name: file.name || "photo.jpg",
-        size: file.size,
-        contentType: file.type || "image/jpeg",
-      },
+  // 모든 첨부를 순서대로 올리면서 전체 진행률을 갱신한다.
+  const uploadAttachments = async (): Promise<{ imageUrls: string[]; videoUrls: string[] }> => {
+    const total = attachments.reduce((sum, a) => sum + a.file.size, 0);
+    const loadedPerFile = attachments.map(() => 0);
+    setUploadProgress({ loaded: 0, total });
+    const imageUrls: string[] = [];
+    const videoUrls: string[] = [];
+    // 동시에 너무 많이 올리면 현장 와이파이가 버티지 못해 2개씩 나눠 올린다
+    const results: string[] = new Array(attachments.length);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < attachments.length) {
+        const idx = cursor++;
+        const a = attachments[idx]!;
+        const { uploadURL, objectPath } = await requestUploadUrl.mutateAsync({
+          data: {
+            name: a.file.name || (a.kind === "video" ? "video.mp4" : "photo.jpg"),
+            size: a.file.size,
+            contentType: a.contentType,
+          },
+        });
+        await putWithProgress(uploadURL, a.file, a.contentType, (loaded) => {
+          loadedPerFile[idx] = loaded;
+          setUploadProgress({ loaded: loadedPerFile.reduce((x, y) => x + y, 0), total });
+        });
+        results[idx] = `/api/storage${objectPath}`;
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    attachments.forEach((a, i) => {
+      if (a.kind === "video") videoUrls.push(results[i]!);
+      else imageUrls.push(results[i]!);
     });
-    const uploadRes = await fetch(uploadURL, {
-      method: "PUT",
-      headers: { "Content-Type": file.type || "image/jpeg" },
-      body: file,
-    });
-    if (!uploadRes.ok) throw new Error("업로드 실패");
-    return objectPath;
+    return { imageUrls, videoUrls };
   };
 
   const deriveIssuingTeam = (processName: string): string => {
@@ -354,8 +433,7 @@ export default function SubmitReport() {
       : values.description;
     const effectiveValues = { ...values, description };
     try {
-      const uploadedPaths = await Promise.all(photos.map((p) => uploadPhoto(p)));
-      const imageUrls = uploadedPaths.filter(Boolean).map((p) => `/api/storage${p}`);
+      const { imageUrls, videoUrls } = await uploadAttachments();
 
       const selectedProcess = processes.find((p) => p.processNm === values.processName);
 
@@ -369,6 +447,7 @@ export default function SubmitReport() {
           reportDate: new Date().toISOString(),
           imageUrl: imageUrls[0] ?? null,
           imageUrls: imageUrls.length > 0 ? imageUrls : null,
+          videoUrls: videoUrls.length > 0 ? videoUrls : null,
           registrantName: values.registrantName || null,
           ncrType: "공정",
           ncrGbnCd: "QC",
@@ -402,16 +481,19 @@ export default function SubmitReport() {
       setDraftBannerData(null);
       setIsSuccess(true);
       form.reset(profileDefaults());
-      setPhotos([]);
-      setPhotoPreviews([]);
-    } catch {
+      attachments.forEach((a) => URL.revokeObjectURL(a.preview));
+      setAttachments([]);
+    } catch (e: unknown) {
+      const serverMsg = (e as { data?: { error?: string } | null })?.data?.error;
+      const plainMsg = e instanceof Error && e.message.includes("업로드") ? e.message : null;
       toast({
         title: "제출 실패",
-        description: "보고서 전송에 실패했습니다. 다시 시도해주세요.",
+        description: serverMsg ?? plainMsg ?? "보고서 전송에 실패했습니다. 다시 시도해주세요.",
         variant: "destructive",
       });
     } finally {
       setIsUploading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -902,19 +984,50 @@ export default function SubmitReport() {
               accept="image/*"
               multiple
               className="hidden"
-              onChange={handlePhotoSelect}
+              onChange={handleAttachmentSelect}
+            />
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/mp4,video/quicktime,video/webm,video/*"
+              multiple
+              className="hidden"
+              onChange={handleAttachmentSelect}
+              data-testid="input-video"
             />
 
-            <FieldRow label={`사진 첨부 ${photos.length > 0 ? `(${photos.length}/10)` : ""}`} optional dataTour="submit-photo">
+            <FieldRow
+              label={`사진·동영상 ${attachments.length > 0 ? `(${attachments.length}/${MAX_ATTACHMENTS})` : ""}`}
+              optional
+              dataTour="submit-photo"
+            >
               <div className="space-y-3">
-                {photoPreviews.length > 0 && (
+                {attachments.length > 0 && (
                   <div className="grid grid-cols-3 gap-2">
-                    {photoPreviews.map((src, idx) => (
-                      <div key={idx} className="relative aspect-square rounded-xl overflow-hidden">
-                        <img src={src} alt={`사진 ${idx + 1}`} className="w-full h-full object-cover" />
+                    {attachments.map((a, idx) => (
+                      <div key={a.preview} className="relative aspect-square rounded-xl overflow-hidden bg-black">
+                        {a.kind === "video" ? (
+                          <>
+                            <video
+                              src={`${a.preview}#t=0.1`}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute bottom-1 left-1 flex items-center gap-1 bg-black/60 text-white rounded-full px-1.5 py-0.5 text-[10px] font-semibold">
+                              <Video className="h-3 w-3" />
+                              {formatBytes(a.file.size)}
+                            </div>
+                          </>
+                        ) : (
+                          <img src={a.preview} alt={`사진 ${idx + 1}`} className="w-full h-full object-cover" />
+                        )}
                         <button
                           type="button"
-                          onClick={() => removePhoto(idx)}
+                          onClick={() => removeAttachment(idx)}
+                          disabled={isUploading}
+                          aria-label="첨부 삭제"
                           className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1"
                         >
                           <X className="h-3 w-3" />
@@ -923,23 +1036,61 @@ export default function SubmitReport() {
                     ))}
                   </div>
                 )}
-                {photos.length < MAX_PHOTOS && (
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full flex items-center gap-3 bg-[#F2F4F6] rounded-2xl px-4 py-3.5 text-[#8B95A1] active:bg-[#E5E8EB] transition-colors"
-                  >
-                    <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center flex-shrink-0">
-                      <Camera className="h-4.5 w-4.5 text-[#4E5968]" />
-                    </div>
-                    <div className="text-left">
-                      <p className="text-[14px] font-semibold text-[#191F28]">사진 추가</p>
-                      <p className="text-[12px] text-[#8B95A1]">최대 {MAX_PHOTOS}장 · 카메라 또는 갤러리에서 선택</p>
-                    </div>
-                  </button>
+                {attachments.length < MAX_ATTACHMENTS && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex items-center gap-3 bg-[#F2F4F6] rounded-2xl px-4 py-3.5 text-[#8B95A1] active:bg-[#E5E8EB] transition-colors"
+                    >
+                      <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center flex-shrink-0">
+                        <Camera className="h-4.5 w-4.5 text-[#4E5968]" />
+                      </div>
+                      <div className="text-left">
+                        <p className="text-[14px] font-semibold text-[#191F28]">사진 추가</p>
+                        <p className="text-[12px] text-[#8B95A1]">카메라·갤러리</p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => videoInputRef.current?.click()}
+                      className="flex items-center gap-3 bg-[#F2F4F6] rounded-2xl px-4 py-3.5 text-[#8B95A1] active:bg-[#E5E8EB] transition-colors"
+                      data-testid="button-add-video"
+                    >
+                      <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center flex-shrink-0">
+                        <Video className="h-4.5 w-4.5 text-[#4E5968]" />
+                      </div>
+                      <div className="text-left">
+                        <p className="text-[14px] font-semibold text-[#191F28]">동영상 추가</p>
+                        <p className="text-[12px] text-[#8B95A1]">소음·작동 상태</p>
+                      </div>
+                    </button>
+                  </div>
                 )}
+                <p className="text-[11px] text-[#8B95A1] leading-relaxed">
+                  사진·동영상 합쳐서 최대 {MAX_ATTACHMENTS}개 · 동영상은 1개당 {formatBytes(uploadLimits.maxVideoBytes)}까지 (MP4·MOV·WEBM)
+                  {videoCount > 0 && <> · 현재 사진 {photoCount}장, 동영상 {videoCount}개</>}
+                </p>
               </div>
             </FieldRow>
+
+            {uploadProgress && uploadProgress.total > 0 && (
+              <div className="py-3" data-testid="upload-progress">
+                <div className="flex justify-between text-[12px] font-semibold text-[#4E5968] mb-1.5">
+                  <span>첨부 파일 올리는 중… 창을 닫지 마세요</span>
+                  <span>
+                    {Math.min(100, Math.round((uploadProgress.loaded / uploadProgress.total) * 100))}% ·{" "}
+                    {formatBytes(uploadProgress.loaded)} / {formatBytes(uploadProgress.total)}
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-[#F2F4F6] overflow-hidden">
+                  <div
+                    className="h-full bg-[#1A1A1A] transition-[width] duration-200"
+                    style={{ width: `${Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
 
             {/* 모바일: 고정 버튼 + nav 높이만큼 스페이서 */}
             <div className="h-36 md:hidden" />
@@ -954,7 +1105,9 @@ export default function SubmitReport() {
                 {isUploading || createReport.isPending ? (
                   <>
                     <Loader2 className="h-5 w-5 animate-spin" />
-                    제출 중...
+                    {uploadProgress && uploadProgress.total > 0
+                      ? `첨부 업로드 ${Math.min(100, Math.round((uploadProgress.loaded / uploadProgress.total) * 100))}%`
+                      : "제출 중..."}
                   </>
                 ) : (
                   "공정 부적합 등록 제출"
@@ -972,7 +1125,9 @@ export default function SubmitReport() {
                 {isUploading || createReport.isPending ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    제출 중...
+                    {uploadProgress && uploadProgress.total > 0
+                      ? `첨부 업로드 ${Math.min(100, Math.round((uploadProgress.loaded / uploadProgress.total) * 100))}%`
+                      : "제출 중..."}
                   </>
                 ) : (
                   "공정 부적합 등록 제출"

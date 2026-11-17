@@ -25,3 +25,6 @@ config/settings.local.json
 
 # 자동 업데이트 비활성 마커
 .no_auto_update
+
+# RPA 가 내려받은 보고서 첨부(사진·동영상)
+attachments/

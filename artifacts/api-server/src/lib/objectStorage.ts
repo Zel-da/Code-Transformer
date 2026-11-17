@@ -87,20 +87,42 @@ export class ObjectStorageService {
     return null;
   }
 
-  async downloadObject(file: File, cacheTtlSec: number = 3600): Promise<Response> {
+  /**
+   * 객체를 스트리밍한다. rangeHeader 가 주어지면 206 부분 응답을 돌려준다.
+   * 동영상 재생(특히 iOS Safari)은 Range 요청을 지원해야 재생·탐색이 된다.
+   */
+  async downloadObject(
+    file: File,
+    cacheTtlSec: number = 3600,
+    rangeHeader?: string,
+  ): Promise<Response> {
     const [metadata] = await file.getMetadata();
     const aclPolicy = await getObjectAclPolicy(file);
     const isPublic = aclPolicy?.visibility === "public";
-
-    const nodeStream = file.createReadStream();
-    const webStream = Readable.toWeb(nodeStream) as ReadableStream;
+    const totalSize = metadata.size != null ? Number(metadata.size) : null;
 
     const headers: Record<string, string> = {
       "Content-Type": (metadata.contentType as string) || "application/octet-stream",
       "Cache-Control": `${isPublic ? "public" : "private"}, max-age=${cacheTtlSec}`,
+      "Accept-Ranges": "bytes",
     };
-    if (metadata.size) {
-      headers["Content-Length"] = String(metadata.size);
+
+    const range = totalSize != null && rangeHeader ? parseByteRange(rangeHeader, totalSize) : null;
+    if (range === "unsatisfiable") {
+      headers["Content-Range"] = `bytes */${totalSize}`;
+      return new Response(null, { status: 416, headers });
+    }
+    if (range) {
+      const nodeStream = file.createReadStream({ start: range.start, end: range.end });
+      headers["Content-Range"] = `bytes ${range.start}-${range.end}/${totalSize}`;
+      headers["Content-Length"] = String(range.end - range.start + 1);
+      return new Response(Readable.toWeb(nodeStream) as ReadableStream, { status: 206, headers });
+    }
+
+    const nodeStream = file.createReadStream();
+    const webStream = Readable.toWeb(nodeStream) as ReadableStream;
+    if (totalSize != null) {
+      headers["Content-Length"] = String(totalSize);
     }
 
     return new Response(webStream, { headers });
@@ -267,4 +289,29 @@ async function signObjectURL({
 
   const data = (await response.json()) as { signed_url: string };
   return data.signed_url;
+}
+
+/**
+ * 단일 바이트 범위("bytes=start-end", "bytes=start-", "bytes=-suffix")를 해석한다.
+ * 다중 범위나 형식 오류는 null(전체 응답)로, 범위 밖이면 "unsatisfiable" 로 처리한다.
+ */
+export function parseByteRange(
+  header: string,
+  size: number,
+): { start: number; end: number } | "unsatisfiable" | null {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === "" && m[2] === "")) return null;
+  let start: number;
+  let end: number;
+  if (m[1] === "") {
+    const suffix = Number(m[2]);
+    if (suffix === 0) return "unsatisfiable";
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  if (start >= size || start > end) return "unsatisfiable";
+  return { start, end };
 }

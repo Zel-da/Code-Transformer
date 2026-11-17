@@ -19,6 +19,7 @@ import {
 } from "@workspace/api-zod";
 import { requireAdmin, requireAuth, requireRole, type UserRole } from "../middleware/requireAuth.js";
 import { notifyStatusTransition } from "../lib/notifications.js";
+import { validateReportAttachments } from "../lib/attachments.js";
 import { writeAuditLog, diffObjects } from "../lib/audit.js";
 import { z } from "zod";
 
@@ -132,6 +133,12 @@ router.post("/reports", async (req, res): Promise<void> => {
 
   const d = parsed.data;
 
+  const attachmentError = validateReportAttachments(d.imageUrls, d.videoUrls, d.imageUrl);
+  if (attachmentError) {
+    res.status(400).json({ error: attachmentError });
+    return;
+  }
+
   // SLA 마감: 접수 시각 + 24시간
   const reportDate = d.reportDate ? new Date(d.reportDate) : new Date();
   const slaDeadlineAt = new Date(reportDate.getTime() + 24 * 60 * 60 * 1000);
@@ -150,6 +157,7 @@ router.post("/reports", async (req, res): Promise<void> => {
         description: d.description,
         imageUrl: d.imageUrl ?? (d.imageUrls?.[0] ?? null),
         imageUrls: d.imageUrls ?? null,
+        videoUrls: d.videoUrls && d.videoUrls.length > 0 ? d.videoUrls : null,
         qcStatus: "OPEN",
         syncStatus: "PENDING",
         registrantName: d.registrantName ?? null,

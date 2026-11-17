@@ -29,7 +29,15 @@
         "retry_delay": 1.0,
         "mode": "pywinauto"
     },
-    "web": {
+    "attachments": {
+    "enabled": true,
+    "download_dir": "",
+    "max_video_mb": 100,
+    "max_image_mb": 20,
+    "timeout_seconds": 120,
+    "_comment": "ERP 입력 후 보고서 사진·동영상을 PC 폴더로 내려받음 (ERP 첨부는 운영자가 직접). download_dir 비우면 rpa-ncr/attachments/<NCR번호>/. 서버 주소는 api.base_url 사용 (attachments.base_url 로 따로 지정 가능). max_video_mb 는 ERP 첨부 기준 확정 시 조정."
+  },
+  "web": {
         "host": "127.0.0.1",
         "port": 8010
     },

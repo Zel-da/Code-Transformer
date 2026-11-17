@@ -14,6 +14,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useGetReport, useListReportComments } from "@workspace/api-client-react";
 import { useColors } from "@/hooks/useColors";
 import { Ionicons } from "@expo/vector-icons";
+import * as WebBrowser from "expo-web-browser";
+
+// 저장된 첨부 경로(/api/storage/objects/... 또는 예전 /objects/...)를 절대 URL 로
+function attachmentUri(url: string): string {
+  if (/^https?:\/\//.test(url)) return url;
+  const path = url.startsWith("/api")
+    ? url
+    : `/api/storage${url.startsWith("/") ? "" : "/"}${url}`;
+  return `https://${process.env.EXPO_PUBLIC_DOMAIN}${path}`;
+}
 
 const QC_STATUS_COLORS: Record<string, string> = {
   OPEN:           "#f59e0b",
@@ -176,18 +186,46 @@ export default function ReportDetailScreen() {
         <Text style={s.descText}>{report.description}</Text>
       </View>
 
-      {/* 첨부 사진 */}
-      {report.imageUrl && (
-        <View style={[s.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={s.cardTitle}>첨부 사진</Text>
-          <View style={s.divider} />
-          <Image
-            source={{ uri: `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/storage/objects/${report.imageUrl}` }}
-            style={s.image}
-            resizeMode="cover"
-          />
-        </View>
-      )}
+      {/* 첨부 사진·동영상 */}
+      {(() => {
+        const photos =
+          report.imageUrls && report.imageUrls.length > 0
+            ? report.imageUrls
+            : report.imageUrl
+            ? [report.imageUrl]
+            : [];
+        const videos = report.videoUrls ?? [];
+        if (photos.length === 0 && videos.length === 0) return null;
+        return (
+          <View style={[s.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={s.cardTitle}>
+              첨부 {photos.length > 0 ? `사진 ${photos.length}장` : ""}
+              {photos.length > 0 && videos.length > 0 ? " · " : ""}
+              {videos.length > 0 ? `동영상 ${videos.length}개` : ""}
+            </Text>
+            <View style={s.divider} />
+            {videos.map((url, i) => (
+              <Pressable
+                key={url}
+                style={({ pressed }) => [s.videoRow, { borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}
+                onPress={() => WebBrowser.openBrowserAsync(attachmentUri(url))}
+                testID={`video-${i}`}
+              >
+                <Ionicons name="play-circle" size={28} color={colors.primary} />
+                <Text style={[s.videoRowText, { color: colors.foreground }]}>동영상 {i + 1} 재생</Text>
+              </Pressable>
+            ))}
+            {photos.map((url, i) => (
+              <Image
+                key={url + i}
+                source={{ uri: attachmentUri(url) }}
+                style={[s.image, i > 0 || videos.length > 0 ? { marginTop: 8 } : null]}
+                resizeMode="cover"
+              />
+            ))}
+          </View>
+        );
+      })()}
 
       {/* QC 조치 결과 */}
       {report.qcAction && (
@@ -339,6 +377,20 @@ function makeStyles(
       height: 200,
       borderRadius: colors.radius - 4,
       marginTop: 10,
+    },
+    videoRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      borderWidth: 1,
+      borderRadius: colors.radius - 4,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      marginTop: 8,
+    },
+    videoRowText: {
+      fontSize: 14,
+      fontFamily: "Inter_600SemiBold",
     },
     lockedBanner: {
       flexDirection: "row",

@@ -5,6 +5,7 @@ import {
   RequestUploadUrlResponse,
 } from "@workspace/api-zod";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
+import { getUploadLimits, validateUploadRequest } from "../lib/attachments";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -23,9 +24,14 @@ router.post("/storage/uploads/request-url", async (req: Request, res: Response) 
     return;
   }
 
-  try {
-    const { name, size, contentType } = parsed.data;
+  const { name, size, contentType } = parsed.data;
+  const invalid = validateUploadRequest(contentType, size);
+  if (invalid) {
+    res.status(400).json({ error: invalid });
+    return;
+  }
 
+  try {
     const uploadURL = await objectStorageService.getObjectEntityUploadURL();
     const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
 
@@ -40,6 +46,15 @@ router.post("/storage/uploads/request-url", async (req: Request, res: Response) 
     req.log.error({ err: error }, "Error generating upload URL");
     res.status(500).json({ error: "Failed to generate upload URL" });
   }
+});
+
+/**
+ * GET /storage/upload-limits
+ *
+ * 첨부 개수·용량·허용 형식. 웹·모바일 등록 화면이 이 값으로 사전 안내한다.
+ */
+router.get("/storage/upload-limits", (_req: Request, res: Response) => {
+  res.json(getUploadLimits());
 });
 
 /**
@@ -105,7 +120,11 @@ router.get("/storage/objects/*path", async (req: Request, res: Response) => {
     //   return;
     // }
 
-    const response = await objectStorageService.downloadObject(objectFile);
+    const response = await objectStorageService.downloadObject(
+      objectFile,
+      3600,
+      req.get("range") ?? undefined,
+    );
 
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));

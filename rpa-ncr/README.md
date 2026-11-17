@@ -33,6 +33,7 @@ python -m venv .venv
 - `api.secret`: 서버가 `X-RPA-Secret`을 요구하면 입력 (env `NCR_API_SECRET`로도 가능)
 - `db.database_url`: 비워두면 env `DATABASE_URL` → `PRIVATE/app_db.json` 순으로 탐색
 - `erp.*`: 아래 **캘리브레이션** 참고
+- `attachments.*`: 보고서 사진·동영상 내려받기 (아래 **첨부 파일** 참고)
 
 > **비밀값 보관 위치:** `erp.login_pw`, `db.database_url`, `api.secret` 은 Git 으로 관리되지 않는
 > `config/settings.local.json` 에 저장하세요. 프로그램이 두 파일을 합쳐 읽고, 웹 화면에서 저장하면
@@ -43,6 +44,21 @@ python -m venv .venv
 ```json
 { "database_url": "postgresql://user:pw@...neon.tech/neondb?sslmode=require" }
 ```
+
+### 첨부 파일 (사진·동영상)
+2026-11-12 화성 미팅 결정으로 보고서에 사진과 동영상(소음·작동 상태)을 **합쳐서 최대 10개** 첨부할 수 있습니다.
+UNIERP 첨부 대화상자는 아직 캘리브레이션 전이라 **RPA 가 ERP 에 직접 첨부하지 않습니다.** 대신:
+
+1. 보고 1건의 ERP 입력이 끝나면 첨부를 `rpa-ncr/attachments/<NCR번호>/` 폴더로 내려받습니다
+   (`사진01.jpg`, `동영상01.mp4` …). `attachments.download_dir` 로 위치 변경 가능.
+2. 로그에 `📎 #id 첨부 N개 저장 · 폴더: …` 가 표시되면 운영자가 ERP 첨부 탭에서 그 폴더의 파일을 올립니다.
+3. MP4·MOV·WEBM 이 아니거나 `attachments.max_video_mb`(기본 100MB)를 넘는 동영상, 내려받기 실패 파일은
+   **건너뛰고 사유를 로그(⚠)에 남깁니다.** ERP 첨부 기준이 정해지면 이 값을 맞춰 주세요.
+   사진은 `attachments.max_image_mb`(기본 20MB) 한도. 보안상 설정된 NCR 서버의 저장소 주소만 내려받습니다.
+4. 내려받기 실패는 ERP 입력 결과(상태)에 영향을 주지 않습니다.
+
+> **업데이트 필요:** 이 기능을 쓰려면 RPA PC 에서 `git pull` 후 프로그램을 다시 실행하세요.
+> DB 소스(`source: "db"`)는 서버 DB 에 `video_urls` 컬럼이 생긴 뒤(앱 게시 후)부터 동영상을 읽습니다.
 
 ## 3. 실행
 

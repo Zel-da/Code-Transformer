@@ -540,6 +540,14 @@ def create_app(settings: dict[str, Any]) -> FastAPI:
                         })
                         log_cb(f"✓ #{report.id} [{form_id}] 입력+저장 완료")
 
+                        # 첨부(사진·동영상)는 첫 Phase 후 1회 PC 폴더로 내려받는다 (ERP 첨부는 운영자 수동)
+                        if phase_idx == 1:
+                            try:
+                                from src.rpa.attachments import prepare_attachments
+                                prepare_attachments(report, settings, log=log_cb)
+                            except Exception as ae:
+                                log_cb(f"⚠ #{report.id} 첨부 내려받기 실패(입력 결과에는 영향 없음): {ae}")
+
                     log_cb(f"===== Phase {phase_idx}/{len(form_ids)}: [{form_id}] 종료 =====")
 
                 # 모든 phase 완료 후 REVIEW 상태로 승격 (record별 1회)

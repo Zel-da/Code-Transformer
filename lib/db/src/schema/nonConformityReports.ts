@@ -129,6 +129,9 @@ export const nonConformityReportsTable = pgTable("non_conformity_reports", {
   description: text("description").notNull(),
   imageUrl: text("image_url"),
   imageUrls: text("image_urls").array(),
+  // 동영상 첨부 URL 목록 (소음·작동 상태 확인용). 사진과 합산해 최대 10개.
+  // 사진(imageUrls)과 분리해 두어 기존 사진 경로·RPA·인쇄 로직과 호환을 유지한다.
+  videoUrls: text("video_urls").array(),
   syncStatus: text("sync_status")
     .$type<(typeof syncStatusEnum)[number]>()
     .notNull()
