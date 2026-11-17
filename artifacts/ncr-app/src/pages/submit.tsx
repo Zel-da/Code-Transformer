@@ -228,10 +228,21 @@ export default function SubmitReport() {
   const selectedPlantCd = FACTORY_TO_PLANT_CD[selectedFactory] ?? "";
 
 
-  const { data: processes = [] } = useListProcesses(
+  // 사용 중인 공정만 내려온다 (관리자가 사용 중지한 공정은 제외)
+  const { data: processes = [], isFetched: processesFetched } = useListProcesses(
     selectedPlantCd ? { plantCd: selectedPlantCd } : undefined,
     { query: { enabled: !!selectedPlantCd, queryKey: getListProcessesQueryKey(selectedPlantCd ? { plantCd: selectedPlantCd } : undefined) } },
   );
+  const selectedProcessName = form.watch("processName");
+
+  // 프로필 기본값·복원한 초안의 공정이 사용 중지되었거나 이 공장 목록에 없으면 비워 다시 고르게 한다.
+  // 공정 목록을 다 불러온 뒤(0개여도) 판단하고, 초안 복원으로 값이 바뀔 때도 다시 검사한다.
+  useEffect(() => {
+    if (!selectedPlantCd || !processesFetched) return;
+    if (selectedProcessName && !processes.some((p) => p.processNm === selectedProcessName)) {
+      form.setValue("processName", "", { shouldValidate: form.formState.isSubmitted });
+    }
+  }, [processes, processesFetched, selectedPlantCd, selectedProcessName]);
 
   useEffect(() => {
     if (user) {
@@ -423,6 +434,13 @@ export default function SubmitReport() {
   };
 
   const onSubmit = async (values: FormValues) => {
+    // 목록에 없는 공정(사용 중지 등)으로는 제출하지 않는다. 서버도 한 번 더 막는다.
+    const selectedProcess = processes.find((p) => p.processNm === values.processName);
+    if (!selectedProcess) {
+      form.setValue("processName", "");
+      form.setError("processName", { message: "공정을 목록에서 다시 선택해주세요" });
+      return;
+    }
     setIsUploading(true);
     // 화성 공장: 부품명이 수기 입력된 경우 description 앞에 prepend 해서
     // QC·분석에서도 어느 부품인지 즉시 보이게 (미팅 결론 반영).
@@ -434,8 +452,6 @@ export default function SubmitReport() {
     const effectiveValues = { ...values, description };
     try {
       const { imageUrls, videoUrls } = await uploadAttachments();
-
-      const selectedProcess = processes.find((p) => p.processNm === values.processName);
 
       await createReport.mutateAsync({
         data: {
@@ -453,7 +469,7 @@ export default function SubmitReport() {
           ncrGbnCd: "QC",
           factory: values.factory || null,
           plantCd: selectedPlantCd || user?.plantCd || null,
-          processCd: selectedProcess?.processCd ?? user?.processCd ?? null,
+          processCd: selectedProcess.processCd,
           shipmentUnit: values.shipmentUnit || null,
           defectQty: values.defectQty != null ? Math.round(values.defectQty) : null,
           occurrenceDate: values.occurrenceDate
@@ -694,7 +710,11 @@ export default function SubmitReport() {
                     </div>
                   ) : (
                     <p className="text-[13px] text-[#BEC5CC]">
-                      {selectedFactory ? "공정 로딩 중…" : "공장을 먼저 선택해주세요"}
+                      {!selectedFactory
+                        ? "공장을 먼저 선택해주세요"
+                        : processesFetched
+                          ? "사용 중인 공정이 없습니다. 관리자에게 공정 추가를 요청해주세요."
+                          : "공정 로딩 중…"}
                     </p>
                   )}
                 </FieldRow>

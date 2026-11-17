@@ -1738,10 +1738,14 @@ export const ListPlantsResponseItem = zod.object({
 export const ListPlantsResponse = zod.array(ListPlantsResponseItem);
 
 /**
+ * 기본은 사용 중인 공정만 반환한다 (등록 드롭다운용).
+includeInactive=true 이면 사용 중지 공정까지 반환하고, 각 공정이 쓰인 보고서 수(reportCount)를 함께 준다.
+
  * @summary List processes
  */
 export const ListProcessesQueryParams = zod.object({
   plantCd: zod.coerce.string().optional(),
+  includeInactive: zod.enum(["true", "false"]).optional(),
 });
 
 export const ListProcessesResponseItem = zod.object({
@@ -1749,8 +1753,70 @@ export const ListProcessesResponseItem = zod.object({
   processCd: zod.string(),
   processNm: zod.string(),
   laborCost: zod.number(),
+  isActive: zod.boolean(),
+  formerNames: zod
+    .array(zod.string())
+    .optional()
+    .describe("이름을 바꾸기 전 이름들 (예전 보고서 연결용)"),
+  reportCount: zod
+    .number()
+    .optional()
+    .describe(
+      "includeInactive=true 조회 시에만 포함. 이 공정이 쓰인 보고서 수",
+    ),
 });
 export const ListProcessesResponse = zod.array(ListProcessesResponseItem);
+
+/**
+ * processCd 를 비우면 공장별 다음 코드(예 H10)를 자동으로 붙인다.
+ * @summary Add a process (admin only)
+ */
+export const CreateProcessBody = zod.object({
+  plantCd: zod.string(),
+  processCd: zod.string().optional().describe("비우면 다음 코드 자동 지정"),
+  processNm: zod.string(),
+  laborCost: zod.number(),
+});
+
+/**
+ * @summary Rename, change labor cost, or deactivate/reactivate a process (admin only)
+ */
+export const UpdateProcessParams = zod.object({
+  plantCd: zod.coerce.string(),
+  processCd: zod.coerce.string(),
+});
+
+export const UpdateProcessBody = zod.object({
+  processNm: zod.string().optional(),
+  laborCost: zod.number().optional(),
+  isActive: zod.boolean().optional(),
+});
+
+export const UpdateProcessResponse = zod.object({
+  plantCd: zod.string(),
+  processCd: zod.string(),
+  processNm: zod.string(),
+  laborCost: zod.number(),
+  isActive: zod.boolean(),
+  formerNames: zod
+    .array(zod.string())
+    .optional()
+    .describe("이름을 바꾸기 전 이름들 (예전 보고서 연결용)"),
+  reportCount: zod
+    .number()
+    .optional()
+    .describe(
+      "includeInactive=true 조회 시에만 포함. 이 공정이 쓰인 보고서 수",
+    ),
+});
+
+/**
+ * @summary Delete a process that no report uses (admin only)
+ */
+export const DeleteProcessParams = zod.object({
+  plantCd: zod.coerce.string(),
+  processCd: zod.coerce.string(),
+});
 
 /**
  * @summary List flaw types

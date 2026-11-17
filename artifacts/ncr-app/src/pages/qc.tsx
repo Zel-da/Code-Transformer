@@ -386,9 +386,13 @@ export default function QcPage() {
   const { saveDraft, loadDraft, clearDraft } = useDraft<FormValues>(`ncr-draft-qc-${id}`);
 
   const selectedPlantCd = form.watch("plantCd");
-  const { data: processes = [] } = useListProcesses(
-    selectedPlantCd ? { plantCd: selectedPlantCd } : {}
-  );
+  // 사용 중지된 공정도 불러와, 그 공정으로 등록된 기존 보고서의 값이 그대로 보이게 한다 (새로 고를 때는 숨김)
+  const processParams = selectedPlantCd
+    ? { plantCd: selectedPlantCd, includeInactive: "true" as const }
+    : { includeInactive: "true" as const };
+  const { data: allProcesses = [] } = useListProcesses(processParams);
+  const currentProcessCd = form.watch("processCd");
+  const processes = allProcesses.filter((p) => p.isActive || p.processCd === currentProcessCd);
 
   useEffect(() => {
     if (report) {
@@ -1113,7 +1117,9 @@ export default function QcPage() {
                           <SelectContent className="rounded-xl max-h-60">
                             <SelectItem value="__none__">선택 안 함</SelectItem>
                             {processes.map((p) => (
-                              <SelectItem key={p.processCd} value={p.processCd}>{p.processNm}</SelectItem>
+                              <SelectItem key={p.processCd} value={p.processCd}>
+                                {p.processNm}{p.isActive ? "" : " (사용 중지)"}
+                              </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>

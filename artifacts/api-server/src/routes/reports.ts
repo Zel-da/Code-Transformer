@@ -20,6 +20,7 @@ import {
 import { requireAdmin, requireAuth, requireRole, type UserRole } from "../middleware/requireAuth.js";
 import { notifyStatusTransition } from "../lib/notifications.js";
 import { validateReportAttachments } from "../lib/attachments.js";
+import { findInactiveProcessProblem } from "../lib/processGuard.js";
 import { writeAuditLog, diffObjects } from "../lib/audit.js";
 import { z } from "zod";
 
@@ -136,6 +137,18 @@ router.post("/reports", async (req, res): Promise<void> => {
   const attachmentError = validateReportAttachments(d.imageUrls, d.videoUrls, d.imageUrl);
   if (attachmentError) {
     res.status(400).json({ error: attachmentError });
+    return;
+  }
+
+  // 관리자가 사용 중지한 공정으로는 새로 등록할 수 없다 (예전 초안·오래된 화면 대비)
+  const processError = await findInactiveProcessProblem({
+    plantCd: d.plantCd,
+    factory: d.factory,
+    processCd: d.processCd,
+    processName: d.processName,
+  });
+  if (processError) {
+    res.status(400).json({ error: processError });
     return;
   }
 
@@ -590,6 +603,41 @@ router.patch("/reports/:id/sync-status", async (req, res): Promise<void> => {
 });
 
 // QC analysis is restricted to the same three roles as the QC web routes.
+type ProcessFields = {
+  plantCd?: string | null;
+  factory?: string | null;
+  processCd?: string | null;
+  processName?: string | null;
+};
+
+/**
+ * 보고서 수정 시 공정을 다른 공정으로 바꾸는 경우에만 사용 중지 여부를 검사한다.
+ * 이미 사용 중지된 공정으로 등록된 보고서를 그대로 두고 다른 항목만 고치는 것은 허용.
+ */
+async function inactiveProcessChangeError(reportId: number, data: ProcessFields): Promise<string | null> {
+  if (data.processCd === undefined && data.processName === undefined && data.plantCd === undefined) return null;
+  const [cur] = await db
+    .select({
+      plantCd: nonConformityReportsTable.plantCd,
+      factory: nonConformityReportsTable.factory,
+      processCd: nonConformityReportsTable.processCd,
+      processName: nonConformityReportsTable.processName,
+    })
+    .from(nonConformityReportsTable)
+    .where(eq(nonConformityReportsTable.id, reportId));
+  if (!cur) return null;
+  const pick = <K extends keyof ProcessFields>(k: K) => (data[k] !== undefined ? data[k] : cur[k]);
+  const next = {
+    plantCd: pick("plantCd"),
+    factory: pick("factory"),
+    processCd: pick("processCd"),
+    processName: pick("processName"),
+  };
+  const changed =
+    next.plantCd !== cur.plantCd || next.processCd !== cur.processCd || next.processName !== cur.processName;
+  return changed ? findInactiveProcessProblem(next) : null;
+}
+
 router.put("/reports/:id/qc", requireRole(["admin", "reviewer", "approver"]), async (req, res): Promise<void> => {
   const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const params = UpdateReportQcParams.safeParse({ id: raw });
@@ -611,6 +659,12 @@ router.put("/reports/:id/qc", requireRole(["admin", "reviewer", "approver"]), as
 
   if (!existing) {
     res.status(404).json({ error: "Report not found" });
+    return;
+  }
+
+  const processError = await inactiveProcessChangeError(params.data.id, body.data);
+  if (processError) {
+    res.status(400).json({ error: processError });
     return;
   }
 
@@ -766,6 +820,12 @@ router.put("/reports/:id", requireAuth, async (req, res): Promise<void> => {
       res.status(403).json({ error: "발생일 기준 7일이 경과하여 수정이 제한됩니다. 관리자에게 문의하세요." });
       return;
     }
+  }
+
+  const processError = await inactiveProcessChangeError(params.data.id, body.data);
+  if (processError) {
+    res.status(400).json({ error: processError });
+    return;
   }
 
   const updates: Record<string, unknown> = {};

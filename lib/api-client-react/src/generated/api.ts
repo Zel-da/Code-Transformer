@@ -22,6 +22,7 @@ import type {
   CloseMonthResult,
   CompleteSsoLoginParams,
   CreateCommentBody,
+  CreateProcessBody,
   CreateReportBody,
   CreateUserBody,
   DepartmentItem,
@@ -57,6 +58,7 @@ import type {
   StartSsoLoginParams,
   UpdateCommentBody,
   UpdateDepartmentBody,
+  UpdateProcessBody,
   UpdateReportBody,
   UpdateStatusBody,
   UpdateSyncStatusBody,
@@ -2857,6 +2859,9 @@ export function useListPlants<
 }
 
 /**
+ * 기본은 사용 중인 공정만 반환한다 (등록 드롭다운용).
+includeInactive=true 이면 사용 중지 공정까지 반환하고, 각 공정이 쓰인 보고서 수(reportCount)를 함께 준다.
+
  * @summary List processes
  */
 export const getListProcessesUrl = (params?: ListProcessesParams) => {
@@ -2949,6 +2954,266 @@ export function useListProcesses<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * processCd 를 비우면 공장별 다음 코드(예 H10)를 자동으로 붙인다.
+ * @summary Add a process (admin only)
+ */
+export const getCreateProcessUrl = () => {
+  return `/api/master/processes`;
+};
+
+export const createProcess = async (
+  createProcessBody: CreateProcessBody,
+  options?: RequestInit,
+): Promise<ProcessItem> => {
+  return customFetch<ProcessItem>(getCreateProcessUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createProcessBody),
+  });
+};
+
+export const getCreateProcessMutationOptions = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createProcess>>,
+    TError,
+    { data: BodyType<CreateProcessBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createProcess>>,
+  TError,
+  { data: BodyType<CreateProcessBody> },
+  TContext
+> => {
+  const mutationKey = ["createProcess"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createProcess>>,
+    { data: BodyType<CreateProcessBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createProcess(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateProcessMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createProcess>>
+>;
+export type CreateProcessMutationBody = BodyType<CreateProcessBody>;
+export type CreateProcessMutationError = ErrorType<ErrorEnvelope>;
+
+/**
+ * @summary Add a process (admin only)
+ */
+export const useCreateProcess = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createProcess>>,
+    TError,
+    { data: BodyType<CreateProcessBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createProcess>>,
+  TError,
+  { data: BodyType<CreateProcessBody> },
+  TContext
+> => {
+  return useMutation(getCreateProcessMutationOptions(options));
+};
+
+/**
+ * @summary Rename, change labor cost, or deactivate/reactivate a process (admin only)
+ */
+export const getUpdateProcessUrl = (plantCd: string, processCd: string) => {
+  return `/api/master/processes/${plantCd}/${processCd}`;
+};
+
+export const updateProcess = async (
+  plantCd: string,
+  processCd: string,
+  updateProcessBody: UpdateProcessBody,
+  options?: RequestInit,
+): Promise<ProcessItem> => {
+  return customFetch<ProcessItem>(getUpdateProcessUrl(plantCd, processCd), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateProcessBody),
+  });
+};
+
+export const getUpdateProcessMutationOptions = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateProcess>>,
+    TError,
+    { plantCd: string; processCd: string; data: BodyType<UpdateProcessBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateProcess>>,
+  TError,
+  { plantCd: string; processCd: string; data: BodyType<UpdateProcessBody> },
+  TContext
+> => {
+  const mutationKey = ["updateProcess"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateProcess>>,
+    { plantCd: string; processCd: string; data: BodyType<UpdateProcessBody> }
+  > = (props) => {
+    const { plantCd, processCd, data } = props ?? {};
+
+    return updateProcess(plantCd, processCd, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateProcessMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateProcess>>
+>;
+export type UpdateProcessMutationBody = BodyType<UpdateProcessBody>;
+export type UpdateProcessMutationError = ErrorType<ErrorEnvelope>;
+
+/**
+ * @summary Rename, change labor cost, or deactivate/reactivate a process (admin only)
+ */
+export const useUpdateProcess = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateProcess>>,
+    TError,
+    { plantCd: string; processCd: string; data: BodyType<UpdateProcessBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateProcess>>,
+  TError,
+  { plantCd: string; processCd: string; data: BodyType<UpdateProcessBody> },
+  TContext
+> => {
+  return useMutation(getUpdateProcessMutationOptions(options));
+};
+
+/**
+ * @summary Delete a process that no report uses (admin only)
+ */
+export const getDeleteProcessUrl = (plantCd: string, processCd: string) => {
+  return `/api/master/processes/${plantCd}/${processCd}`;
+};
+
+export const deleteProcess = async (
+  plantCd: string,
+  processCd: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteProcessUrl(plantCd, processCd), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteProcessMutationOptions = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteProcess>>,
+    TError,
+    { plantCd: string; processCd: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteProcess>>,
+  TError,
+  { plantCd: string; processCd: string },
+  TContext
+> => {
+  const mutationKey = ["deleteProcess"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteProcess>>,
+    { plantCd: string; processCd: string }
+  > = (props) => {
+    const { plantCd, processCd } = props ?? {};
+
+    return deleteProcess(plantCd, processCd, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteProcessMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteProcess>>
+>;
+
+export type DeleteProcessMutationError = ErrorType<ErrorEnvelope>;
+
+/**
+ * @summary Delete a process that no report uses (admin only)
+ */
+export const useDeleteProcess = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteProcess>>,
+    TError,
+    { plantCd: string; processCd: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteProcess>>,
+  TError,
+  { plantCd: string; processCd: string },
+  TContext
+> => {
+  return useMutation(getDeleteProcessMutationOptions(options));
+};
 
 /**
  * @summary List flaw types

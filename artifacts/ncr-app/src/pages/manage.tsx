@@ -15,6 +15,7 @@ import {
 } from "@workspace/api-client-react";
 import type { Report, RpaRunResult, UpdateReportBodySyncStatus, DepartmentItem } from "@workspace/api-client-react";
 import { StatusBadge } from "@/components/status-badge";
+import { ProcessManager } from "@/components/process-manager";
 import { format } from "date-fns";
 import { useState, useEffect, useCallback } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -106,6 +107,11 @@ const ACTION_LABELS: Record<string, string> = {
   activate_user: "계정 활성화",
   deactivate_user: "계정 비활성화",
   delete_user: "계정 삭제",
+  create_process: "공정 추가",
+  update_process: "공정 수정",
+  activate_process: "공정 다시 사용",
+  deactivate_process: "공정 사용 중지",
+  delete_process: "공정 삭제",
 };
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -232,7 +238,7 @@ export default function ManagePage() {
     return () => { _onUnauthorized = null; };
   }, [logout]);
 
-  const [activeTab, setActiveTab] = useState<"reports" | "users" | "settings" | "simulator" | "print">("reports");
+  const [activeTab, setActiveTab] = useState<"reports" | "users" | "processes" | "settings" | "simulator" | "print">("reports");
 
   const [page, setPage] = useState(1);
   const [editingReport, setEditingReport] = useState<Report | null>(null);
@@ -731,6 +737,7 @@ export default function ManagePage() {
   const TABS = [
     { key: "reports" as const, label: "보고서" },
     { key: "users" as const, label: "사용자" },
+    { key: "processes" as const, label: "공정 관리" },
     { key: "settings" as const, label: "설정" },
     { key: "simulator" as const, label: "🧪 시뮬레이터" },
     { key: "print" as const, label: "보고서 출력" },
@@ -1281,8 +1288,8 @@ export default function ManagePage() {
                   <div className="divide-y divide-[#F2F4F6]">
                     {auditLogs.map((log) => {
                       const actionLabel = ACTION_LABELS[log.action] ?? log.action;
-                      const isDestructive = log.action === "delete_user" || log.action === "deactivate_user";
-                      const isPositive = log.action === "create_user" || log.action === "activate_user";
+                      const isDestructive = /^(delete|deactivate)_/.test(log.action);
+                      const isPositive = /^(create|activate)_/.test(log.action);
                       return (
                         <div key={log.id} className="flex items-start gap-3 px-5 py-3">
                           <div className={`mt-0.5 w-2 h-2 rounded-full shrink-0 ${isDestructive ? "bg-red-400" : isPositive ? "bg-emerald-400" : "bg-[#BEC5CC]"}`} />
@@ -1311,6 +1318,9 @@ export default function ManagePage() {
         )}
 
         {/* ── 설정 탭 ── */}
+        {/* ── 공정 관리 탭 ── */}
+        {activeTab === "processes" && <ProcessManager />}
+
         {activeTab === "settings" && (
           <div className="space-y-5">
             {/* Webhook */}

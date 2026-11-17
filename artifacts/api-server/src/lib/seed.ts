@@ -8,8 +8,9 @@ import {
   departmentsTable,
   usersTable,
   nonConformityReportsTable,
+  appMetaTable,
 } from "@workspace/db";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import bcrypt from "bcryptjs";
 import {
@@ -51,12 +52,32 @@ async function migrateQcStatusToEnglish(): Promise<void> {
   }
 }
 
+const PROCESS_SEED_MARKER = "processes_seeded";
+
+/**
+ * 공정은 관리자 화면(공정 관리)에서 추가·삭제하므로 기본 공정은 최초 1회만 넣는다.
+ * 완료 여부는 공정 테이블 행 수가 아니라 app_meta 표시로 판단한다 — 관리자가 공정을 모두 지워도 되살아나지 않게.
+ * 표시가 없더라도 이미 공정이 있는 기존 DB 는 시드를 건너뛰고 표시만 남긴다.
+ */
+async function seedProcessesOnce(): Promise<void> {
+  const [marker] = await db.select().from(appMetaTable).where(eq(appMetaTable.key, PROCESS_SEED_MARKER));
+  if (marker) return;
+  const [anyProcess] = await db.select({ cd: processesTable.processCd }).from(processesTable).limit(1);
+  if (!anyProcess) {
+    await db.insert(processesTable).values(PROCESS_SEED).onConflictDoNothing();
+  }
+  await db
+    .insert(appMetaTable)
+    .values({ key: PROCESS_SEED_MARKER, value: new Date().toISOString() })
+    .onConflictDoNothing();
+}
+
 export async function seedMasterData(): Promise<void> {
   try {
     await migrateQcStatusToEnglish();
     await db.insert(plantsTable).values(PLANT_SEED).onConflictDoNothing({ target: plantsTable.plantCd });
     await db.insert(flawTypesTable).values(FLAW_TYPE_SEED).onConflictDoNothing({ target: flawTypesTable.typeCd });
-    await db.insert(processesTable).values(PROCESS_SEED).onConflictDoNothing();
+    await seedProcessesOnce();
     await db.insert(dispositionsTable).values(DISPOSITION_SEED).onConflictDoNothing({ target: dispositionsTable.dispositionCd });
     await db.insert(departmentsTable).values(DEPT_SEED).onConflictDoNothing({ target: departmentsTable.deptCd });
     const batchSize = 100;

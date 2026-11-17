@@ -282,6 +282,10 @@ export default function SubmitScreen() {
       if (!form.itemCode) return "품목 코드를 선택하세요.";
     }
     if (!form.processCd) return "공정을 선택하세요.";
+    // 사용 중인 공정 목록에 없으면(관리자가 사용 중지 등) 다시 고르게 한다
+    if (processes && !processes.some((p) => p.processCd === form.processCd)) {
+      return "선택한 공정이 사용 중지되었습니다. 공정을 다시 선택하세요.";
+    }
     if (!form.flawTypeCd) return "불량 유형을 선택하세요.";
     if (!form.actionDirection) return "조치 방향을 선택하세요.";
     if (!form.description.trim()) return "설명을 입력하세요.";
@@ -535,6 +539,9 @@ export default function SubmitScreen() {
                   </Text>
                 </Pressable>
               ))}
+              {processes && processes.length === 0 && (
+                <Text style={s.chipText}>사용 중인 공정이 없습니다. 관리자에게 요청하세요.</Text>
+              )}
             </View>
           </ScrollView>
         </View>

@@ -48,10 +48,22 @@ export const processesTable = pgTable(
     processCd: text("process_cd").notNull(),
     processNm: text("process_nm").notNull(),
     laborCost: real("labor_cost").notNull().default(0),
+    // 사용 중지된 공정은 등록 드롭다운에서 숨기되, 기존 보고서·이력에는 그대로 남는다.
+    isActive: boolean("is_active").notNull().default(true),
+    // 이름을 바꾸기 전 이름들. 예전 보고서는 공정 코드 없이 이름만 저장된 경우가 있어
+    // 이름이 바뀌어도 그 보고서들이 이 공정을 쓰는 것으로 계속 인식(삭제 차단)하기 위함.
+    formerNames: text("former_names").array().notNull().default([]),
   },
   (t) => [primaryKey({ columns: [t.plantCd, t.processCd] })],
 );
 export type Process = typeof processesTable.$inferSelect;
+
+// 서버 내부 일회성 작업 완료 표시 (예: 기본 공정 시드). 값이 있으면 다시 실행하지 않는다.
+export const appMetaTable = pgTable("app_meta", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const dispositionsTable = pgTable("dispositions", {
   dispositionCd: text("disposition_cd").primaryKey(),

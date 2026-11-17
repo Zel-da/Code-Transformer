@@ -54,6 +54,25 @@ export interface ProcessItem {
   processCd: string;
   processNm: string;
   laborCost: number;
+  isActive: boolean;
+  /** 이름을 바꾸기 전 이름들 (예전 보고서 연결용) */
+  formerNames?: string[];
+  /** includeInactive=true 조회 시에만 포함. 이 공정이 쓰인 보고서 수 */
+  reportCount?: number;
+}
+
+export interface CreateProcessBody {
+  plantCd: string;
+  /** 비우면 다음 코드 자동 지정 */
+  processCd?: string;
+  processNm: string;
+  laborCost: number;
+}
+
+export interface UpdateProcessBody {
+  processNm?: string;
+  laborCost?: number;
+  isActive?: boolean;
 }
 
 export interface FlawTypeItem {
@@ -1190,7 +1209,16 @@ export const ExportReportsXlsxExcludeErpSynced = {
 
 export type ListProcessesParams = {
   plantCd?: string;
+  includeInactive?: ListProcessesIncludeInactive;
 };
+
+export type ListProcessesIncludeInactive =
+  (typeof ListProcessesIncludeInactive)[keyof typeof ListProcessesIncludeInactive];
+
+export const ListProcessesIncludeInactive = {
+  true: "true",
+  false: "false",
+} as const;
 
 export type ListDepartmentsParams = {
   search?: string;

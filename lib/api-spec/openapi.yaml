@@ -994,12 +994,21 @@ paths:
       operationId: listProcesses
       tags: [items]
       summary: List processes
+      description: |
+        기본은 사용 중인 공정만 반환한다 (등록 드롭다운용).
+        includeInactive=true 이면 사용 중지 공정까지 반환하고, 각 공정이 쓰인 보고서 수(reportCount)를 함께 준다.
       parameters:
         - name: plantCd
           in: query
           required: false
           schema:
             type: string
+        - name: includeInactive
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["true", "false"]
       responses:
         "200":
           description: List of processes
@@ -1009,6 +1018,120 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ProcessItem"
+    post:
+      operationId: createProcess
+      tags: [items]
+      summary: Add a process (admin only)
+      description: processCd 를 비우면 공장별 다음 코드(예 H10)를 자동으로 붙인다.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProcessBody"
+      responses:
+        "201":
+          description: Created process
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessItem"
+        "400":
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Duplicate process code or name in the plant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /master/processes/{plantCd}/{processCd}:
+    patch:
+      operationId: updateProcess
+      tags: [items]
+      summary: Rename, change labor cost, or deactivate/reactivate a process (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: plantCd
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: processCd
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProcessBody"
+      responses:
+        "200":
+          description: Updated process
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessItem"
+        "400":
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Process not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Duplicate process name in the plant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    delete:
+      operationId: deleteProcess
+      tags: [items]
+      summary: Delete a process that no report uses (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: plantCd
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: processCd
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Process not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Process is used by reports; deactivate instead
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 
   /master/flaw-types:
     get:
@@ -1478,11 +1601,49 @@ components:
           type: string
         laborCost:
           type: number
+        isActive:
+          type: boolean
+        formerNames:
+          type: array
+          items:
+            type: string
+          description: 이름을 바꾸기 전 이름들 (예전 보고서 연결용)
+        reportCount:
+          type: integer
+          description: includeInactive=true 조회 시에만 포함. 이 공정이 쓰인 보고서 수
       required:
         - plantCd
         - processCd
         - processNm
         - laborCost
+        - isActive
+
+    CreateProcessBody:
+      type: object
+      properties:
+        plantCd:
+          type: string
+        processCd:
+          type: string
+          description: 비우면 다음 코드 자동 지정
+        processNm:
+          type: string
+        laborCost:
+          type: number
+      required:
+        - plantCd
+        - processNm
+        - laborCost
+
+    UpdateProcessBody:
+      type: object
+      properties:
+        processNm:
+          type: string
+        laborCost:
+          type: number
+        isActive:
+          type: boolean
 
     FlawTypeItem:
       type: object
