@@ -103,3 +103,17 @@ mtime_ms = 1792452786145
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:51661f33-a702-47d1-acb4-5ed7f22588b6/d793cbaf-7040-472d-ab1f-c155649bd2d9/cea02bd6-d05a-46d7-962a-1ecaf90c1129"
 storage_version_token = "1792452915518368"
 content_type = "text/html"
+
+[[outputs]]
+id = "7-2AE5CcZhRPpC0FY_ET4"
+uri = "file://docs/%ED%9A%8C%EC%9D%98%EB%A1%9D_2026-11-12_%ED%99%94%EC%84%B1_%EA%B3%B5%EC%A0%95%EB%B6%80%EC%A0%81%ED%95%A9_%EC%97%85%EB%AC%B4%EA%B0%9C%EC%84%A0.md"
+type = "text"
+title = "회의록 — 화성 공정부적합 업무개선 (2026-11-12)"
+description = "녹취록 기반 정리: 결정 사항, 후속 조치, 미해결 이슈"
+logical_id = "beca0287-70c0-41b7-aab8-1fdf79258bab"
+content_hash = "sha256:7f0a5b43a10da6d86facc0e08a05b06ebe5ae5d10c8c54c0d7152f3bd75e7828"
+size = 7318
+mtime_ms = 1794879738251
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:51661f33-a702-47d1-acb4-5ed7f22588b6/beca0287-70c0-41b7-aab8-1fdf79258bab/71c44096-1252-4e5c-8b06-960e041939e8"
+storage_version_token = "1794879745167811"
+content_type = "text/markdown"
