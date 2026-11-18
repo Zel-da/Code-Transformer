@@ -8,7 +8,7 @@ export async function plantShortNames(): Promise<Map<string, string>> {
   return new Map(plants.map((p) => [p.plantCd, p.plantNm.replace(/공장$/, "").trim()]));
 }
 
-async function resolvePlantCd(plantCd?: string | null, factory?: string | null): Promise<string | null> {
+export async function resolvePlantCd(plantCd?: string | null, factory?: string | null): Promise<string | null> {
   if (plantCd) return plantCd;
   if (!factory) return null;
   const names = await plantShortNames();
@@ -46,6 +46,28 @@ export async function findInactiveProcessProblem(input: {
     .where(and(eq(processesTable.plantCd, plantCd), eq(processesTable.processNm, name)));
   if (rows.length > 0 && !rows.some((r) => r.isActive)) return message(name);
   return null;
+}
+
+/**
+ * 사용자 기본 공정 검증. 새로 지정하는 기본 공정은 소속 공장의 "사용 중" 공정 목록에 있어야 한다.
+ * 맞으면 공정 코드를 함께 돌려주고, 아니면 관리자에게 보여줄 메시지를 돌려준다.
+ */
+export async function resolveUserDefaultProcess(input: {
+  plantCd?: string | null;
+  factory?: string | null;
+  processName: string;
+}): Promise<{ ok: true; processCd: string; processName: string } | { ok: false; error: string }> {
+  const name = input.processName.trim();
+  const plantCd = await resolvePlantCd(input.plantCd, input.factory);
+  if (!plantCd) return { ok: false, error: "기본 공정을 지정하려면 공장을 먼저 선택해주세요" };
+  const rows = await db
+    .select()
+    .from(processesTable)
+    .where(and(eq(processesTable.plantCd, plantCd), eq(processesTable.processNm, name)));
+  const active = rows.find((r) => r.isActive);
+  if (active) return { ok: true, processCd: active.processCd, processName: active.processNm };
+  if (rows.length > 0) return { ok: false, error: `"${name}" 공정은 사용 중지되었습니다. 사용 중인 공정을 선택해주세요.` };
+  return { ok: false, error: `"${name}" 공정은 해당 공장의 공정 목록에 없습니다. 목록에서 선택해주세요.` };
 }
 
 /**

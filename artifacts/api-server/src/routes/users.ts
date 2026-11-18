@@ -5,6 +5,7 @@ import { db, usersTable, auditLogsTable, departmentsTable } from "@workspace/db"
 import { requireAdmin, requireAuth } from "../middleware/requireAuth.js";
 import { logger } from "../lib/logger.js";
 import { writeAuditLog } from "../lib/audit.js";
+import { resolvePlantCd, resolveUserDefaultProcess } from "../lib/processGuard.js";
 import { z } from "zod";
 import crypto from "node:crypto";
 
@@ -103,13 +104,26 @@ router.post("/users", requireAdmin, async (req, res): Promise<void> => {
     return;
   }
 
+  // 기본 공정은 소속 공장의 사용 중 공정 목록에서만 고를 수 있다 (오타·사용 중지 공정 방지)
+  const values = { ...parsed.data };
+  const newProcessName = values.processName?.trim();
+  if (newProcessName) {
+    const resolved = await resolveUserDefaultProcess({ plantCd: values.plantCd, factory: values.factory, processName: newProcessName });
+    if (!resolved.ok) { res.status(400).json({ error: resolved.error }); return; }
+    values.processName = resolved.processName;
+    values.processCd = resolved.processCd;
+  } else {
+    delete values.processName;
+    delete values.processCd;
+  }
+
   // 그룹웨어 인증 전용이므로 passwordHash는 sentinel 값 사용
   const sentinelHash = await bcrypt.hash(crypto.randomUUID(), 10);
 
   try {
     const [user] = await db
       .insert(usersTable)
-      .values({ ...parsed.data, passwordHash: sentinelHash })
+      .values({ ...values, passwordHash: sentinelHash })
       .returning();
 
     await writeAuditLog({
@@ -229,6 +243,56 @@ router.put("/users/:id", requireAuth, async (req, res): Promise<void> => {
     delete updates.role;
     // 이메일은 SSO 계정 연결·그룹웨어 로그인·수산톡 버튼 사용자 확인에 쓰이므로 관리자만 바꾼다.
     delete updates.email;
+  }
+
+  // 기본 공정은 항상 "소속 공장 + 공정명"으로 공정 마스터를 다시 찾아 코드까지 맞춘다.
+  // 새로 지정하거나 공장이 바뀐 경우 사용 중 공정이 아니면 거절한다.
+  // 공장·이름이 그대로인 예전 자유 입력 값은 보존한다 — 관리자 화면에서 경고로 표시.
+  delete updates.processCd;
+  if ("processName" in updates || "plantCd" in updates || "factory" in updates) {
+    const [current] = await db.select().from(usersTable).where(eq(usersTable.id, id));
+    if (!current) { res.status(404).json({ error: "사용자를 찾을 수 없습니다" }); return; }
+    const curPlant = await resolvePlantCd(current.plantCd, current.factory);
+    // 공장(factory)만 바뀐 요청이면 이전 plantCd 가 우선되지 않도록 공장명으로 다시 찾는다.
+    const factoryOnly = "factory" in updates && !("plantCd" in updates);
+    const nextPlant = await resolvePlantCd(
+      factoryOnly ? null : ("plantCd" in updates ? (updates.plantCd as string | null) : current.plantCd),
+      "factory" in updates ? (updates.factory as string | null) : current.factory,
+    );
+    if (factoryOnly) updates.plantCd = nextPlant;
+    const plantChanged = curPlant !== nextPlant;
+    const nameInUpdates = "processName" in updates;
+    const currentName = (current.processName ?? "").trim();
+    const nextName = nameInUpdates
+      ? (typeof updates.processName === "string" ? updates.processName.trim() : "")
+      : currentName;
+
+    if (!nextName) {
+      if (nameInUpdates) {
+        updates.processName = null;
+        updates.processCd = null;
+      }
+    } else {
+      const resolved = await resolveUserDefaultProcess({ plantCd: nextPlant, processName: nextName });
+      const isNewAssignment = nextName !== currentName || plantChanged;
+      if (resolved.ok) {
+        updates.processName = resolved.processName;
+        updates.processCd = resolved.processCd;
+      } else if (isNewAssignment) {
+        // 새로 지정했거나 공장이 바뀌었는데 새 공장의 사용 중 공정이 아니면 거절 (processName 생략 요청 포함)
+        res.status(400).json({ error: resolved.error });
+        return;
+      } else {
+        delete updates.processName;
+      }
+    }
+  }
+
+  if (Object.keys(updates).length === 0) {
+    const [unchanged] = await db.select().from(usersTable).where(eq(usersTable.id, id));
+    if (!unchanged) { res.status(404).json({ error: "사용자를 찾을 수 없습니다" }); return; }
+    res.json(toPublicUser(unchanged));
+    return;
   }
 
   const [user] = await db

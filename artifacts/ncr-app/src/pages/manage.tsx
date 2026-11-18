@@ -16,6 +16,7 @@ import {
 import type { Report, RpaRunResult, UpdateReportBodySyncStatus, DepartmentItem } from "@workspace/api-client-react";
 import { StatusBadge } from "@/components/status-badge";
 import { ProcessManager } from "@/components/process-manager";
+import { UserProcessSelect, useProcessCatalog, getUserProcessStatus, userProcessWarning, keepProcessForPlant } from "@/components/user-process-select";
 import { format } from "date-fns";
 import { useState, useEffect, useCallback } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -62,6 +63,7 @@ import {
   SlidersHorizontal,
   X,
   Check,
+  AlertTriangle,
 } from "lucide-react";
 
 function StatCard({
@@ -144,6 +146,8 @@ const FACTORY_OPTIONS_USER = [
   { label: "아산공장", value: "아산", plantCd: "SA00" },
   { label: "화성공장", value: "화성", plantCd: "SH00" },
 ];
+const plantCdOfFactory = (factory: string | null | undefined): string | null =>
+  FACTORY_OPTIONS_USER.find((f) => f.value === factory)?.plantCd ?? null;
 
 const SYNC_STATUSES = ["PENDING", "PROCESSING", "COMPLETED", "FAILED"] as const;
 const SYNC_STATUS_LABELS: Record<string, string> = {
@@ -220,7 +224,7 @@ const NOTIFY_LEVEL_LABELS: Record<string, string> = {
 };
 
 const USER_PAGE_SIZE = 20;
-type UserAccountFilter = "all" | "worker" | "qc" | "admin" | "inactive";
+type UserAccountFilter = "all" | "worker" | "qc" | "admin" | "inactive" | "processIssue";
 
 const EMPTY_USER_FORM: NewUserForm = {
   username: "", displayName: "", email: "", role: "worker",
@@ -285,6 +289,7 @@ export default function ManagePage() {
   const [simResult, setSimResult] = useState<{ ok: boolean; from: string; to: string; message: string } | null>(null);
 
   const departments = useListDepartments();
+  const processCatalog = useProcessCatalog();
   const updateDept = useUpdateDepartment();
 
   useEffect(() => {
@@ -750,7 +755,14 @@ export default function ManagePage() {
     { key: "admin", label: "관리자", count: users.filter((u) => u.isActive && u.role === "admin").length },
     { key: "inactive", label: "비활성", count: users.filter((u) => !u.isActive).length },
   ];
+  const userProcessIssue = (u: UserProfile) =>
+    userProcessWarning(getUserProcessStatus(processCatalog, u.plantCd ?? plantCdOfFactory(u.factory), u.processName, u.processCd));
+  const processIssueCount = users.filter((u) => userProcessIssue(u)).length;
+  if (processIssueCount > 0 || userAccountFilter === "processIssue") {
+    userFilterOptions.push({ key: "processIssue", label: "기본 공정 확인 필요", count: processIssueCount });
+  }
   const filteredUsers = users.filter((u) => {
+    if (userAccountFilter === "processIssue") return !!userProcessIssue(u);
     if (userAccountFilter === "worker") return u.isActive && u.role === "worker";
     if (userAccountFilter === "qc") return u.isActive && ["reviewer", "approver", "collaborator"].includes(u.role);
     if (userAccountFilter === "admin") return u.isActive && u.role === "admin";
@@ -1086,6 +1098,17 @@ export default function ManagePage() {
                                 {u.factory && <span className="ml-2">{u.factory}</span>}
                                 {u.deptCd && <span className="ml-1">· {u.deptCd}</span>}
                                 {u.processName && <span className="ml-1">· {u.processName}</span>}
+                                {(() => {
+                                  const issue = userProcessIssue(u);
+                                  return issue ? (
+                                    <span
+                                      title="기본 공정이 공정 목록과 맞지 않습니다. 빠른 수정에서 다시 선택하세요."
+                                      className="ml-1.5 inline-flex items-center gap-0.5 text-[10px] font-semibold rounded px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-200"
+                                    >
+                                      <AlertTriangle className="h-2.5 w-2.5" />{issue}
+                                    </span>
+                                  ) : null;
+                                })()}
                               </div>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
@@ -1166,7 +1189,14 @@ export default function ManagePage() {
                                   <label className="text-[10px] font-semibold text-[#8B95A1] uppercase tracking-wide">공장</label>
                                   <select
                                     value={inlineEdits.factory}
-                                    onChange={(e) => setInlineEdits(prev => ({ ...prev, factory: e.target.value }))}
+                                    onChange={(e) => {
+                                      const factory = e.target.value;
+                                      setInlineEdits(prev => ({
+                                        ...prev,
+                                        factory,
+                                        processName: factory === (u.factory ?? "") ? (u.processName ?? "") : keepProcessForPlant(processCatalog, plantCdOfFactory(factory), prev.processName),
+                                      }));
+                                    }}
                                     className="w-full h-8 rounded-lg text-[12px] text-[#191F28] bg-[#F8F9FA] border border-[#E5E8EB] px-2 outline-none focus:border-[#1A1A1A] transition-colors"
                                   >
                                     <option value="">미지정</option>
@@ -1188,13 +1218,15 @@ export default function ManagePage() {
                                 </div>
                                 {/* 공정명 */}
                                 <div className="space-y-1">
-                                  <label className="text-[10px] font-semibold text-[#8B95A1] uppercase tracking-wide">공정명</label>
-                                  <input
-                                    type="text"
+                                  <label className="text-[10px] font-semibold text-[#8B95A1] uppercase tracking-wide">기본 공정</label>
+                                  <UserProcessSelect
+                                    variant="inline"
+                                    catalog={processCatalog}
+                                    plantCd={plantCdOfFactory(inlineEdits.factory)}
                                     value={inlineEdits.processName}
-                                    onChange={(e) => setInlineEdits(prev => ({ ...prev, processName: e.target.value }))}
-                                    placeholder="예: 조립 1라인"
-                                    className="w-full h-8 rounded-lg text-[12px] text-[#191F28] bg-[#F8F9FA] border border-[#E5E8EB] px-2 outline-none focus:border-[#1A1A1A] transition-colors placeholder:text-[#BEC5CC]"
+                                    originalValue={inlineEdits.factory === (u.factory ?? "") ? (u.processName ?? "") : ""}
+                                    originalProcessCd={u.processCd}
+                                    onChange={(processName) => setInlineEdits(prev => ({ ...prev, processName }))}
                                   />
                                 </div>
                               </div>
@@ -2105,7 +2137,16 @@ export default function ManagePage() {
             <p className="text-[10px] font-bold text-[#8B95A1] uppercase tracking-widest pt-1">프로필 (선택)</p>
             <div className="space-y-1">
               <Label className="text-[11px] font-semibold text-[#8B95A1]">공장</Label>
-              <Select value={newUserForm.factory} onValueChange={(v) => setNewUserForm((f) => ({ ...f, factory: v }))}>
+              <Select
+                value={newUserForm.factory}
+                onValueChange={(v) => setNewUserForm((f) => ({
+                  ...f,
+                  factory: v,
+                  processName: editingUser && v === (editingUser.factory ?? "")
+                    ? (editingUser.processName ?? "")
+                    : keepProcessForPlant(processCatalog, plantCdOfFactory(v), f.processName),
+                }))}
+              >
                 <SelectTrigger className="h-9 rounded-xl text-[13px] text-[#191F28] bg-[#F8F9FA] border border-[#E5E8EB] focus:ring-0">
                   <SelectValue placeholder="공장 선택" />
                 </SelectTrigger>
@@ -2127,12 +2168,15 @@ export default function ManagePage() {
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-[11px] font-semibold text-[#8B95A1]">공정명</Label>
-                <Input
-                  className={INP}
+                <Label className="text-[11px] font-semibold text-[#8B95A1]">기본 공정</Label>
+                <UserProcessSelect
+                  variant="dialog"
+                  catalog={processCatalog}
+                  plantCd={plantCdOfFactory(newUserForm.factory)}
                   value={newUserForm.processName}
-                  onChange={(e) => setNewUserForm((f) => ({ ...f, processName: e.target.value }))}
-                  placeholder="예: 도장라인"
+                  originalValue={editingUser && newUserForm.factory === (editingUser.factory ?? "") ? (editingUser.processName ?? "") : ""}
+                  originalProcessCd={editingUser?.processCd}
+                  onChange={(processName) => setNewUserForm((f) => ({ ...f, processName }))}
                 />
               </div>
             </div>
