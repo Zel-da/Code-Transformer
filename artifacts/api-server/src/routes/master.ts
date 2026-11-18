@@ -19,7 +19,7 @@ import { requireAdmin } from "../middleware/requireAuth.js";
 import { sendSushantalkToUrl } from "../lib/sushantalk.js";
 import { writeAuditLog } from "../lib/audit.js";
 import { PROCESS_CD_RE, suggestNextProcessCode } from "../lib/processCodes.js";
-import { countProcessUsage } from "../lib/processGuard.js";
+import { countProcessUsage, renameUserDefaultProcess } from "../lib/processGuard.js";
 
 const router: IRouter = Router();
 
@@ -195,10 +195,27 @@ router.patch("/master/processes/:plantCd/:processCd", requireAdmin, async (req, 
     return;
   }
 
-  const [updated] = await db.update(processesTable).set(updates).where(where).returning();
+  // 이름 변경은 같은 공정이므로 그 공정을 기본 공정으로 가진 사용자도 함께 새 이름으로 맞춘다.
+  // (사용 중지·삭제는 자동 변경하지 않고 관리자 화면 경고로 둔다)
+  const { updated, usersRenamed } = await db.transaction(async (tx) => {
+    const [row] = await tx.update(processesTable).set(updates).where(where).returning();
+    const n =
+      updates.processNm !== undefined
+        ? await renameUserDefaultProcess(tx, {
+            plantCd,
+            processCd,
+            oldNames: [current.processNm, ...(current.formerNames ?? [])],
+            newName: updates.processNm,
+          })
+        : 0;
+    return { updated: row, usersRenamed: n };
+  });
 
   const changes: string[] = [];
-  if (updates.processNm !== undefined) changes.push(`이름 ${current.processNm} → ${updates.processNm}`);
+  if (updates.processNm !== undefined) {
+    changes.push(`이름 ${current.processNm} → ${updates.processNm}`);
+    changes.push(`사용자 기본 공정 ${usersRenamed}명 갱신`);
+  }
   if (updates.laborCost !== undefined) changes.push(`임률 ${current.laborCost} → ${updates.laborCost}`);
   if (updates.isActive !== undefined) changes.push(updates.isActive ? "다시 사용" : "사용 중지");
   const onlyToggle = Object.keys(updates).length === 1 && updates.isActive !== undefined;
@@ -211,7 +228,7 @@ router.patch("/master/processes/:plantCd/:processCd", requireAdmin, async (req, 
       ? `공정 ${changes[0]}: ${processLabel(current)}`
       : `공정 수정: ${processLabel(current)} — ${changes.join(", ")}`,
     before: Object.fromEntries(Object.keys(updates).map((k) => [k, current[k as keyof Process]])),
-    after: updates as Record<string, unknown>,
+    after: (updates.processNm !== undefined ? { ...updates, usersRenamed } : updates) as Record<string, unknown>,
   });
   res.json(updated);
 });

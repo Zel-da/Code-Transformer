@@ -1351,7 +1351,7 @@ export default function ManagePage() {
 
         {/* ── 설정 탭 ── */}
         {/* ── 공정 관리 탭 ── */}
-        {activeTab === "processes" && <ProcessManager />}
+        {activeTab === "processes" && <ProcessManager onProcessRenamed={fetchUsers} />}
 
         {activeTab === "settings" && (
           <div className="space-y-5">

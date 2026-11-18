@@ -1,6 +1,8 @@
 // 공정 마스터 관련 공용 로직: 사용 중지 공정 등록 차단, 공정별 사용 보고서 수.
-import { db, plantsTable, processesTable, nonConformityReportsTable, type Process } from "@workspace/db";
-import { and, eq, count } from "drizzle-orm";
+import { db, plantsTable, processesTable, nonConformityReportsTable, usersTable, type Process } from "@workspace/db";
+import { and, eq, count, inArray } from "drizzle-orm";
+
+type DbOrTx = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** 보고서 factory 컬럼("아산"/"화성")과 공장 코드를 잇는 약칭. */
 export async function plantShortNames(): Promise<Map<string, string>> {
@@ -107,4 +109,49 @@ export async function countProcessUsage(processes: Process[]): Promise<Map<strin
     result.set(`${p.plantCd}/${p.processCd}`, total);
   }
   return result;
+}
+
+/**
+ * 공정 이름 변경 시 그 공정을 기본 공정으로 가진 사용자의 processName·processCd를 새 이름으로 맞춘다.
+ * 같은 공장(plantCd, 없으면 factory 약칭)이면서
+ *  - 공정 코드가 같은 사용자, 또는
+ *  - 공정 코드 없이 예전 이름(바꾸기 직전 이름·이전 이름들)만 저장된 사용자
+ * 를 대상으로 한다. 이전 이름이 지금 같은 공장의 다른 공정 이름으로 쓰이고 있으면 그 이름은 건너뛴다.
+ * 사용 중지·삭제는 여기서 다루지 않는다(관리자 화면 경고로 처리).
+ * 갱신된 사용자 수를 돌려준다.
+ */
+export async function renameUserDefaultProcess(
+  tx: DbOrTx,
+  input: { plantCd: string; processCd: string; oldNames: string[]; newName: string },
+): Promise<number> {
+  const plants = await tx.select().from(plantsTable).where(eq(plantsTable.plantCd, input.plantCd));
+  const short = plants[0]?.plantNm.replace(/공장$/, "").trim() ?? null;
+  const siblings = await tx.select().from(processesTable).where(eq(processesTable.plantCd, input.plantCd));
+  const takenByOthers = new Set(siblings.filter((p) => p.processCd !== input.processCd).map((p) => p.processNm));
+  const oldNames = new Set(
+    input.oldNames.map((n) => n.trim()).filter((n) => n && n !== input.newName && !takenByOthers.has(n)),
+  );
+
+  const users = await tx
+    .select({
+      id: usersTable.id,
+      plantCd: usersTable.plantCd,
+      factory: usersTable.factory,
+      processCd: usersTable.processCd,
+      processName: usersTable.processName,
+    })
+    .from(usersTable);
+  const targets = users.filter((u) => {
+    const samePlant = u.plantCd ? u.plantCd === input.plantCd : !!short && u.factory?.trim() === short;
+    if (!samePlant) return false;
+    const name = u.processName?.trim() ?? "";
+    if (u.processCd) return u.processCd === input.processCd && name !== input.newName;
+    return oldNames.has(name);
+  });
+  if (targets.length === 0) return 0;
+  await tx
+    .update(usersTable)
+    .set({ processName: input.newName, processCd: input.processCd })
+    .where(inArray(usersTable.id, targets.map((u) => u.id)));
+  return targets.length;
 }

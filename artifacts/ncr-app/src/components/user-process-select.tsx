@@ -1,6 +1,7 @@
 // 사용자 기본 공정 선택 (관리자 화면 사용자 추가·수정·빠른 수정).
 // 기본 공정은 소속 공장의 "사용 중" 공정 목록에서만 고른다. 예전에 자유 입력으로 들어간 값이나
-// 이후 사용 중지·삭제·이름 변경된 공정은 그대로 보존하되 경고로 보여 관리자가 고칠 수 있게 한다.
+// 이후 사용 중지·삭제된 공정은 그대로 보존하되 경고로 보여 관리자가 고칠 수 있게 한다.
+// 이름 변경은 서버가 사용자 기본 공정도 함께 바꾸므로, "renamed" 경고는 그 이전에 남은 값에만 뜬다.
 import { useMemo } from "react";
 import { useListProcesses, getListProcessesQueryKey } from "@workspace/api-client-react";
 import type { ProcessItem } from "@workspace/api-client-react";

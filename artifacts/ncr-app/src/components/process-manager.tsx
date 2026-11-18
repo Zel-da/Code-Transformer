@@ -70,7 +70,8 @@ function errorMessage(e: unknown, fallback: string): string {
 
 type FormState = { processCd: string; processNm: string; laborCost: string };
 
-export function ProcessManager() {
+/** onProcessRenamed: 이름 변경 시 서버가 사용자 기본 공정도 함께 바꾸므로, 사용자 목록을 다시 불러오게 알린다. */
+export function ProcessManager({ onProcessRenamed }: { onProcessRenamed?: () => void } = {}) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { data: plants = [] } = useListPlants();
@@ -147,7 +148,12 @@ export function ProcessManager() {
           processCd: editing.processCd,
           data: { processNm: form.processNm.trim(), laborCost: laborCostNum },
         });
-        toast({ title: "공정 정보를 수정했습니다" });
+        const renamed = form.processNm.trim().replace(/\s+/g, " ") !== editing.processNm;
+        toast({
+          title: "공정 정보를 수정했습니다",
+          description: renamed ? "이 공정을 기본 공정으로 쓰는 사용자도 새 이름으로 바뀌었습니다." : undefined,
+        });
+        if (renamed) onProcessRenamed?.();
       }
       closeDialog();
       refresh();
