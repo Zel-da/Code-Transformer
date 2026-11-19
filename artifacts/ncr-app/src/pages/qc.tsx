@@ -8,6 +8,7 @@ import { useEffect, useState, useRef } from "react";
 import { useDraft, DraftPayload } from "@/hooks/useDraft";
 import { DraftBanner } from "@/components/draft-banner";
 import { DraftPreviewModal, DraftEntry } from "@/components/draft-preview-modal";
+import { DEPARTMENT_DM_LABELS, DEPARTMENT_DM_SCOPES } from "@/components/department-notification-settings";
 import {
   useGetReport,
   useDeleteReport,
@@ -102,6 +103,8 @@ const formSchema = z.object({
   description: z.string().min(1, "부적합 현상을 입력해주세요"),
   actionDirection: z.enum(ACTION_DIRECTIONS).nullable().optional(),
   deptCd: z.string().nullable().optional(),
+  departmentNotificationScope: z.enum(["contacts", "department", "subtree"]).nullish(),
+  departmentNotificationRootCd: z.string().nullish(),
   issuingTeam: z.string().nullable().optional(),
   flawTypeCd: z.string().nullable().optional(),
   lostManHours: z.coerce.number().min(0).nullable().optional(),
@@ -298,6 +301,12 @@ export default function QcPage() {
   };
 
   const handleTransition = async (to: QcStatus) => {
+    if ((form.getValues("deptCd") ?? null) !== (report?.deptCd ?? null) ||
+        (form.getValues("departmentNotificationScope") ?? null) !== (report?.departmentNotificationScope ?? null) ||
+        (form.getValues("departmentNotificationRootCd") ?? null) !== (report?.departmentNotificationRootCd ?? null)) {
+      toast({ title: "귀책부서와 알림 범위 변경을 먼저 저장해주세요.", variant: "destructive" });
+      return;
+    }
     if (to === "PENDING_COLLAB") {
       setSelectedCollabIds([]);
       setCollabNote("");
@@ -348,6 +357,8 @@ export default function QcPage() {
       description: "",
       actionDirection: null,
       deptCd: null,
+      departmentNotificationScope: null,
+      departmentNotificationRootCd: null,
       issuingTeam: null,
       flawTypeCd: null,
       lostManHours: null,
@@ -412,6 +423,8 @@ export default function QcPage() {
         description: report.description ?? "",
         actionDirection: (report.actionDirection as (typeof ACTION_DIRECTIONS)[number]) ?? null,
         deptCd: report.deptCd ?? null,
+        departmentNotificationScope: report.departmentNotificationScope ?? null,
+        departmentNotificationRootCd: report.departmentNotificationRootCd ?? null,
         issuingTeam: report.issuingTeam ?? null,
         flawTypeCd: report.flawTypeCd ?? null,
         lostManHours: report.lostManHours ?? null,
@@ -536,6 +549,9 @@ export default function QcPage() {
           description: values.description,
           actionDirection: values.actionDirection || null,
           deptCd: values.deptCd || null,
+          departmentNotificationScope: values.deptCd ? values.departmentNotificationScope ?? null : null,
+          departmentNotificationRootCd: values.deptCd && values.departmentNotificationScope === "subtree"
+            ? values.departmentNotificationRootCd ?? null : null,
           issuingTeam: selectedDept?.deptName ?? values.issuingTeam ?? null,
           flawTypeCd: values.flawTypeCd || null,
           lostManHours: values.lostManHours ?? null,
@@ -1262,7 +1278,14 @@ export default function QcPage() {
                   <FieldRow label="귀책부서" optional>
                     <FormItem>
                       <Select
-                        onValueChange={(val) => field.onChange(val === "__none__" ? null : val)}
+                        onValueChange={(val) => {
+                          const next = val === "__none__" ? null : val;
+                          if (next !== field.value) {
+                            form.setValue("departmentNotificationScope", null, { shouldDirty: true });
+                            form.setValue("departmentNotificationRootCd", null, { shouldDirty: true });
+                          }
+                          field.onChange(next);
+                        }}
                         value={field.value ?? "__none__"}
                       >
                         <SelectTrigger className="h-11 rounded-xl bg-[#F8F9FA] border-0 text-[14px] text-[#191F28] focus:ring-0">
@@ -1284,6 +1307,74 @@ export default function QcPage() {
                   </FieldRow>
                 )}
               />
+
+              {form.watch("deptCd") && (
+                <FormField control={form.control} name="departmentNotificationScope" render={({ field }) => {
+                  const dept = departments.find((item) => item.deptCd === form.getValues("deptCd"));
+                  const defaultLabel = dept?.notificationScope
+                    ? DEPARTMENT_DM_LABELS[dept.notificationScope]
+                    : dept?.sushantalkChannelName ? "기존 채널 알림" : "설정 안 됨";
+                  return (
+                    <FieldRow label="수산톡 알림 범위" optional>
+                      <FormItem>
+                        <Select value={field.value ?? "default"} onValueChange={(value) => {
+                          field.onChange(value === "default" ? null : value);
+                          if (value !== "subtree") form.setValue("departmentNotificationRootCd", null, { shouldDirty: true });
+                        }}>
+                          <SelectTrigger aria-label="수산톡 알림 범위" className="h-11 rounded-xl bg-[#F8F9FA] border-0">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="default">부서 기본값 ({defaultLabel})</SelectItem>
+                            {DEPARTMENT_DM_SCOPES.map((scope) => (
+                              <SelectItem key={scope} value={scope}>{scope === "subtree" ? "지정 조직 및 산하 전체" : DEPARTMENT_DM_LABELS[scope]} (DM)</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          이 보고서에만 적용합니다. 산하 조직은 관리자 설정 기준이며, 저장만으로는 메시지가 나가지 않습니다.
+                        </p>
+                      </FormItem>
+                    </FieldRow>
+                  );
+                }} />
+              )}
+              {form.watch("deptCd") && form.watch("departmentNotificationScope") === "subtree" && (
+                <FormField control={form.control} name="departmentNotificationRootCd" render={({ field }) => {
+                  const byCode = new Map(departments.map((dept) => [dept.deptCd, dept]));
+                  const deptCd = form.getValues("deptCd")!;
+                  const visited = new Set([deptCd]);
+                  const ancestors: typeof departments = [];
+                  let parentCd = byCode.get(deptCd)?.parentDeptCd;
+                  while (parentCd && !visited.has(parentCd)) {
+                    visited.add(parentCd);
+                    const parent = byCode.get(parentCd);
+                    if (!parent) break;
+                    ancestors.push(parent);
+                    parentCd = parent.parentDeptCd;
+                  }
+                  return (
+                    <FieldRow label="전체 발송 기준 조직" optional>
+                      <FormItem>
+                        <Select value={field.value ?? "current"} onValueChange={(value) => field.onChange(value === "current" ? null : value)}>
+                          <SelectTrigger aria-label="전체 발송 기준 조직" className="h-11 rounded-xl bg-[#F8F9FA] border-0">
+                            <SelectValue placeholder="전체 발송 기준 조직 선택" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="current">귀책부서 ({byCode.get(deptCd)?.deptName ?? deptCd})</SelectItem>
+                            {ancestors.map((dept) => <SelectItem key={dept.deptCd} value={dept.deptCd}>{dept.deptName}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          {ancestors.length ? "상위 조직을 선택해도 보고서의 귀책부서는 바뀌지 않습니다." : "상위 조직이 필요하면 관리자에게 소속 설정을 요청하세요."}
+                          {field.value && !ancestors.some((dept) => dept.deptCd === field.value) &&
+                            " 저장된 상위 조직이 현재 귀책부서와 연결되지 않습니다. 발송 범위를 다시 선택해주세요."}
+                        </p>
+                      </FormItem>
+                    </FieldRow>
+                  );
+                }} />
+              )}
 
               {/* 불량유형 */}
               <FormField

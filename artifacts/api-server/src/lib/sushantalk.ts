@@ -143,6 +143,7 @@ export async function sendBulkDm(opts: SendBulkOptions): Promise<{ sent: number;
 
   const res = await fetch(`${cfg.baseUrl}/api/external/v1/messages`, {
     method: "POST",
+    signal: AbortSignal.timeout(10_000),
     headers: {
       "Authorization": `Bearer ${cfg.token}`,
       "Content-Type": "application/json",
@@ -151,8 +152,7 @@ export async function sendBulkDm(opts: SendBulkOptions): Promise<{ sent: number;
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Sushantalk bulk DM failed: ${res.status} ${text}`);
+    throw new Error(`Sushantalk bulk DM failed: ${res.status}`);
   }
 
   const json = await res.json() as { sent?: unknown[]; failed?: unknown[] };

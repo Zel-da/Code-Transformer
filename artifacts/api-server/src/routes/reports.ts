@@ -19,6 +19,7 @@ import {
 } from "@workspace/api-zod";
 import { requireAdmin, requireAuth, requireRole, type UserRole } from "../middleware/requireAuth.js";
 import { notifyStatusTransition } from "../lib/notifications.js";
+import { resolveDepartmentNotice } from "../lib/departmentNotification.js";
 import { validateReportAttachments } from "../lib/attachments.js";
 import { findInactiveProcessProblem } from "../lib/processGuard.js";
 import { writeAuditLog, diffObjects } from "../lib/audit.js";
@@ -668,7 +669,28 @@ router.put("/reports/:id/qc", requireRole(["admin", "reviewer", "approver"]), as
     return;
   }
 
+  const nextDeptCd = body.data.deptCd === undefined ? existing.deptCd : body.data.deptCd;
+  const scope = body.data.departmentNotificationScope;
+  const deptChanged = nextDeptCd !== existing.deptCd;
+  const nextScope = scope === undefined ? (deptChanged ? null : existing.departmentNotificationScope) : scope;
+  const root = body.data.departmentNotificationRootCd;
+  const nextRoot = nextScope === "subtree"
+    ? (root === undefined ? (deptChanged ? null : existing.departmentNotificationRootCd) : root)
+    : null;
+  if (nextScope && (nextScope !== existing.departmentNotificationScope || nextRoot !== existing.departmentNotificationRootCd || deptChanged)) {
+    const target = await resolveDepartmentNotice({
+      deptCd: nextDeptCd, departmentNotificationScope: nextScope, departmentNotificationRootCd: nextRoot,
+    });
+    if (target.kind !== "dm" || !target.emails.length) {
+      res.status(400).json({ error: "선택한 범위에 알림을 받을 수 있는 계정이 없습니다. 귀책부서와 담당자 설정을 확인해주세요." });
+      return;
+    }
+  }
   const updates: Record<string, unknown> = {};
+  if (scope !== undefined || root !== undefined || deptChanged) {
+    updates.departmentNotificationScope = nextDeptCd ? nextScope : null;
+    updates.departmentNotificationRootCd = nextDeptCd ? nextRoot : null;
+  }
   if (body.data.itemCode !== undefined) updates.itemCode = body.data.itemCode;
   if (body.data.modelName !== undefined) updates.modelName = body.data.modelName;
   if (body.data.processName !== undefined) updates.processName = body.data.processName;
@@ -798,6 +820,7 @@ router.put("/reports/:id", requireAuth, async (req, res): Promise<void> => {
     .select({
       id: nonConformityReportsTable.id,
       isLocked: nonConformityReportsTable.isLocked,
+      deptCd: nonConformityReportsTable.deptCd,
       occurrenceDate: nonConformityReportsTable.occurrenceDate,
     })
     .from(nonConformityReportsTable)
@@ -846,7 +869,13 @@ router.put("/reports/:id", requireAuth, async (req, res): Promise<void> => {
   if (body.data.plantCd !== undefined) updates.plantCd = body.data.plantCd;
   if (body.data.processCd !== undefined) updates.processCd = body.data.processCd;
   if (body.data.flawTypeCd !== undefined) updates.flawTypeCd = body.data.flawTypeCd;
-  if (body.data.deptCd !== undefined) updates.deptCd = body.data.deptCd;
+  if (body.data.deptCd !== undefined) {
+    updates.deptCd = body.data.deptCd;
+    if (body.data.deptCd !== existing.deptCd) {
+      updates.departmentNotificationScope = null;
+      updates.departmentNotificationRootCd = null;
+    }
+  }
   if (body.data.ncrGbnCd !== undefined) updates.ncrGbnCd = body.data.ncrGbnCd;
   if (body.data.partCode !== undefined) updates.partCode = body.data.partCode;
   if (body.data.vendorCd !== undefined) updates.vendorCd = body.data.vendorCd;

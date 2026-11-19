@@ -3385,7 +3385,7 @@ export function useListDepartments<
 }
 
 /**
- * @summary Update department Sushantalk channel (admin only)
+ * @summary Update department Sushantalk notification settings (admin only)
  */
 export const getUpdateDepartmentUrl = (deptCd: string) => {
   return `/api/master/departments/${deptCd}`;
@@ -3449,7 +3449,7 @@ export type UpdateDepartmentMutationBody = BodyType<DepartmentUpdate>;
 export type UpdateDepartmentMutationError = ErrorType<ErrorEnvelope>;
 
 /**
- * @summary Update department Sushantalk channel (admin only)
+ * @summary Update department Sushantalk notification settings (admin only)
  */
 export const useUpdateDepartment = <
   TError = ErrorType<ErrorEnvelope>,

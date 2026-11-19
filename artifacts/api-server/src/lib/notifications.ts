@@ -7,14 +7,44 @@ import {
   sendSushantalkMessage,
   sendBulkDm,
   isPatConfigured,
-  type SushantalkRecipient,
+  type SendBulkOptions,
   type MessageAction,
 } from "./sushantalk.js";
 import { logger as rootLogger } from "./logger.js";
+import { resolveDepartmentNotice } from "./departmentNotification.js";
 import { getWebhookSigningKey } from "./webhookKey.js";
 
 type QcStatus = "OPEN" | "IN_REVIEW" | "PENDING_COLLAB" | "RESOLVED" | "APPROVED" | "ERP_SYNCED";
 type UserRole = "admin" | "worker" | "reviewer" | "approver" | "collaborator";
+type EmailRecipient = { toEmail: string };
+
+function uniqueDmRecipients(recipients: EmailRecipient[], excluded: EmailRecipient[] = []): EmailRecipient[] {
+  const normalize = ({ toEmail }: EmailRecipient) => toEmail.trim().toLowerCase();
+  const seen = new Set(excluded.map(normalize));
+  return recipients.flatMap((recipient) => {
+    const toEmail = normalize(recipient);
+    if (!toEmail || seen.has(toEmail)) return [];
+    seen.add(toEmail);
+    return [{ toEmail }];
+  });
+}
+
+function sendDmBatches(options: SendBulkOptions, log: Pick<typeof rootLogger, "info" | "warn">): Promise<boolean>[] {
+  const batches: Promise<boolean>[] = [];
+  for (let i = 0; i < options.recipients.length; i += 100) {
+    batches.push(sendBulkDm({ ...options, recipients: options.recipients.slice(i, i + 100) })
+      .then(({ sent, failed }) => {
+        log.info({ sent, failed }, "Sushantalk DM batch result");
+        return sent > 0;
+      })
+      .catch((err) => {
+        log.warn({ err }, "Sushantalk DM batch failed");
+        return false;
+      }));
+  }
+  return batches;
+}
+
 
 /**
  * 상태별 역할 기반 라우팅 매핑 (業務要件)
@@ -203,8 +233,8 @@ export async function notifyStatusTransition(opts: {
     const ccMsg = buildCcMessage(report, from, to, appUrl);
 
     // ── PAT 모드: 개인 DM 수신자 목록 ─────────────────────────
-    const dmTo: SushantalkRecipient[] = [];
-    const dmCc: SushantalkRecipient[] = [];
+    const dmTo: EmailRecipient[] = [];
+    const dmCc: EmailRecipient[] = [];
 
     // ── 부서 채널 수신자 ────────────────────────────────
     const channelMap = new Map<string, { hasTo: boolean; hasCC: boolean }>();
@@ -290,39 +320,32 @@ export async function notifyStatusTransition(opts: {
       }
     }
 
-    // ── 3. 귀책부서 채널 — 등록자 대리 수신 ─────────────────
+    // ── 3. 귀책부서 라우팅 ──────────────────────────────────
     if (report.deptCd && (to === "IN_REVIEW" || to === "APPROVED" || to === "ERP_SYNCED")) {
-      const deptChannel = await getDeptChannel(report.deptCd, deptCache);
-      const isTo = to === "IN_REVIEW" || to === "ERP_SYNCED";
-      accChannel(deptChannel, isTo);
+      const notice = await resolveDepartmentNotice(report);
+      const isTo = to !== "APPROVED";
+      if (notice.kind === "channel") accChannel(notice.channelName, isTo);
+      if (notice.kind === "dm") {
+        if (!usePat || !notice.emails.length) {
+          log.warn({ deptCd: report.deptCd, scope: notice.scope }, "Department DM skipped: no API configuration or eligible recipients");
+        } else {
+          (isTo ? dmTo : dmCc).push(...notice.emails.map((toEmail) => ({ toEmail })));
+        }
+      }
     }
 
     // ── 4. Dispatch ──────────────────────────────────────────
     const dispatches: Promise<unknown>[] = [];
-
-    // 4a. PAT 개인 DM 발송
+    let dmSent = false;
     if (usePat) {
-      if (dmTo.length > 0) {
-        const toActions = buildToActions(report, to, appUrl);
-        dispatches.push(
-          sendBulkDm({
-            recipients: dmTo,
-            content: toMsg,
-            botName: BOT_NAME,
-            roomName: ROOM_NAME,
-            actions: toActions.length > 0 ? toActions : undefined,
-          })
-            .then(({ sent, failed }) => log.info({ sent, failed }, "PAT DM To sent"))
-            .catch((e) => log.warn({ e }, "PAT bulk DM To failed")),
-        );
-      }
-      if (dmCc.length > 0) {
-        dispatches.push(
-          sendBulkDm({ recipients: dmCc, content: ccMsg, botName: BOT_NAME, roomName: ROOM_NAME })
-            .then(({ sent, failed }) => log.info({ sent, failed }, "PAT DM CC sent"))
-            .catch((e) => log.warn({ e }, "PAT bulk DM CC failed")),
-        );
-      }
+      const toRecipients = uniqueDmRecipients(dmTo);
+      const ccRecipients = uniqueDmRecipients(dmCc, toRecipients);
+      const toActions = toRecipients.length ? buildToActions(report, to, appUrl) : [];
+      dispatches.push(Promise.all([
+        ...sendDmBatches({ recipients: toRecipients, content: toMsg, botName: BOT_NAME, roomName: ROOM_NAME,
+          actions: toActions.length ? toActions : undefined }, log),
+        ...sendDmBatches({ recipients: ccRecipients, content: ccMsg, botName: BOT_NAME, roomName: ROOM_NAME }, log),
+      ]).then((sent) => { dmSent = sent.some(Boolean); }));
     }
 
     // 4b. 부서 채널 공지는 수산톡 API로만 발송한다.
@@ -348,7 +371,7 @@ export async function notifyStatusTransition(opts: {
       log.info({ channel, to }, "main channel notified");
     }
 
-    const anySent = mainChannelSent || departmentChannelSent || dmTo.length > 0 || dmCc.length > 0;
+    const anySent = mainChannelSent || departmentChannelSent || dmSent;
     const sentAt = anySent ? new Date() : null;
     return { sentAt, channel: report.productType === "개발" ? "lab" : "qc" };
   } catch (err) {
@@ -381,7 +404,6 @@ export async function notifySlaLocked(report: NonConformityReport): Promise<void
 
   try {
     const usePat = isPatConfigured();
-    const deptCache = new Map<string, string | null>();
     const dispatches: Promise<unknown>[] = [];
 
     // 1. QC/lab 메인 채널
@@ -392,18 +414,15 @@ export async function notifySlaLocked(report: NonConformityReport): Promise<void
       ),
     );
 
-    // 2. 귀책부서 채널
-    if (report.deptCd) {
-      const deptChannel = await getDeptChannel(report.deptCd, deptCache);
-      if (deptChannel) {
-        dispatches.push(
-          sendChannelNotice({ channelName: deptChannel, content: msg, botName: BOT_NAME })
-            .then((sent) => {
-              if (!sent) log.warn("SLA department notice skipped: Sushantalk API not configured");
-            })
-            .catch((err) => log.warn({ err }, "SLA department channel notice failed")),
-        );
-      }
+    // 2. 귀책부서 알림
+    const notice = await resolveDepartmentNotice(report);
+    if (notice.kind === "channel") {
+      dispatches.push(sendChannelNotice({ channelName: notice.channelName, content: msg, botName: BOT_NAME })
+        .then((sent) => { if (!sent) log.warn("SLA department notice skipped: Sushantalk API not configured"); })
+        .catch((err) => log.warn({ err }, "SLA department channel notice failed")));
+    }
+    if (notice.kind === "dm" && (!usePat || !notice.emails.length)) {
+      log.warn({ deptCd: report.deptCd, scope: notice.scope }, "SLA department DM skipped: no API configuration or eligible recipients");
     }
 
     // 3. PAT 설정 시 — reviewer/approver/admin 개인 DM
@@ -418,7 +437,7 @@ export async function notifySlaLocked(report: NonConformityReport): Promise<void
         .from(usersTable)
         .where(eq(usersTable.isActive, true));
 
-      const dmRecipients: SushantalkRecipient[] = activeUsers
+      const dmRecipients: EmailRecipient[] = activeUsers
         .filter(
           (u) =>
             ["reviewer", "approver", "admin"].includes(u.role) &&
@@ -427,16 +446,9 @@ export async function notifySlaLocked(report: NonConformityReport): Promise<void
         )
         .map((u) => ({ toEmail: u.email! }));
 
-      if (dmRecipients.length > 0) {
-        dispatches.push(
-          sendBulkDm({
-            recipients: dmRecipients,
-            content: msg,
-            botName: BOT_NAME,
-            roomName: ROOM_NAME,
-          }).catch((e) => log.warn({ e }, "SLA bulk DM failed")),
-        );
-      }
+      if (notice.kind === "dm") dmRecipients.push(...notice.emails.map((toEmail) => ({ toEmail })));
+      dispatches.push(...sendDmBatches({ recipients: uniqueDmRecipients(dmRecipients), content: msg,
+        botName: BOT_NAME, roomName: ROOM_NAME }, log));
     }
 
     await Promise.all(dispatches);

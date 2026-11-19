@@ -81,6 +81,19 @@ export interface FlawTypeItem {
   sortIndex: number;
 }
 
+/**
+ * @nullable
+ */
+export type DepartmentItemNotificationScope =
+  | (typeof DepartmentItemNotificationScope)[keyof typeof DepartmentItemNotificationScope]
+  | null;
+
+export const DepartmentItemNotificationScope = {
+  contacts: "contacts",
+  department: "department",
+  subtree: "subtree",
+} as const;
+
 export interface DepartmentItem {
   deptCd: string;
   deptName: string;
@@ -90,6 +103,11 @@ export interface DepartmentItem {
    * @nullable
    */
   sushantalkChannelName?: string | null;
+  /** @nullable */
+  notificationScope?: DepartmentItemNotificationScope;
+  notificationContactIds?: number[];
+  /** @nullable */
+  parentDeptCd?: string | null;
 }
 
 export type ReportSyncStatus =
@@ -101,6 +119,20 @@ export const ReportSyncStatus = {
   REVIEW: "REVIEW",
   COMPLETED: "COMPLETED",
   FAILED: "FAILED",
+} as const;
+
+/**
+ * 귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용.
+ * @nullable
+ */
+export type ReportDepartmentNotificationScope =
+  | (typeof ReportDepartmentNotificationScope)[keyof typeof ReportDepartmentNotificationScope]
+  | null;
+
+export const ReportDepartmentNotificationScope = {
+  contacts: "contacts",
+  department: "department",
+  subtree: "subtree",
 } as const;
 
 /**
@@ -172,6 +204,16 @@ export interface Report {
   processCd?: string | null;
   /** @nullable */
   flawTypeCd?: string | null;
+  /**
+   * 귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용.
+   * @nullable
+   */
+  departmentNotificationScope?: ReportDepartmentNotificationScope;
+  /**
+   * 산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.
+   * @nullable
+   */
+  departmentNotificationRootCd?: string | null;
   /** @nullable */
   deptCd?: string | null;
   /** @nullable */
@@ -626,6 +668,20 @@ export const QcAnalysisBodyQcStatus = {
   ERP_SYNCED: "ERP_SYNCED",
 } as const;
 
+/**
+ * 귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용.
+ * @nullable
+ */
+export type QcAnalysisBodyDepartmentNotificationScope =
+  | (typeof QcAnalysisBodyDepartmentNotificationScope)[keyof typeof QcAnalysisBodyDepartmentNotificationScope]
+  | null;
+
+export const QcAnalysisBodyDepartmentNotificationScope = {
+  contacts: "contacts",
+  department: "department",
+  subtree: "subtree",
+} as const;
+
 export interface QcAnalysisBody {
   /** 부품코드 (수정 가능) */
   itemCode?: string;
@@ -698,6 +754,16 @@ export interface QcAnalysisBody {
   qcCorrectiveResult?: string | null;
   /** QC 워크플로우 상태 */
   qcStatus?: QcAnalysisBodyQcStatus;
+  /**
+   * 귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용.
+   * @nullable
+   */
+  departmentNotificationScope?: QcAnalysisBodyDepartmentNotificationScope;
+  /**
+   * 산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.
+   * @nullable
+   */
+  departmentNotificationRootCd?: string | null;
   /**
    * 귀책부서 코드 (원본 수정)
    * @nullable
@@ -1016,13 +1082,32 @@ export interface LoginResponse {
   user: UserProfile;
 }
 
+/**
+ * @nullable
+ */
+export type DepartmentUpdateNotificationScope =
+  | (typeof DepartmentUpdateNotificationScope)[keyof typeof DepartmentUpdateNotificationScope]
+  | null;
+
+export const DepartmentUpdateNotificationScope = {
+  contacts: "contacts",
+  department: "department",
+  subtree: "subtree",
+} as const;
+
 export interface DepartmentUpdate {
   /**
    * 수산톡 부서 채널명. null이면 연동 해제.
    * @maxLength 200
    * @nullable
    */
-  sushantalkChannelName: string | null;
+  sushantalkChannelName?: string | null;
+  /** @nullable */
+  notificationScope?: DepartmentUpdateNotificationScope;
+  /** @maxItems 100 */
+  notificationContactIds?: number[];
+  /** @nullable */
+  parentDeptCd?: string | null;
 }
 
 export interface ReportComment {

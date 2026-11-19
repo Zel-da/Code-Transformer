@@ -142,6 +142,21 @@ export const ListReportsResponse = zod.object({
       plantCd: zod.string().nullish(),
       processCd: zod.string().nullish(),
       flawTypeCd: zod.string().nullish(),
+      departmentNotificationScope: zod
+        .union([
+          zod.literal("contacts"),
+          zod.literal("department"),
+          zod.literal("subtree"),
+          zod.literal(null),
+        ])
+        .nullish()
+        .describe("귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."),
+      departmentNotificationRootCd: zod
+        .string()
+        .nullish()
+        .describe(
+          "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
+        ),
       deptCd: zod.string().nullish(),
       ncrGbnCd: zod.string().nullish(),
       vendorCd: zod
@@ -357,6 +372,21 @@ export const ListPendingReportsResponseItem = zod.object({
   plantCd: zod.string().nullish(),
   processCd: zod.string().nullish(),
   flawTypeCd: zod.string().nullish(),
+  departmentNotificationScope: zod
+    .union([
+      zod.literal("contacts"),
+      zod.literal("department"),
+      zod.literal("subtree"),
+      zod.literal(null),
+    ])
+    .nullish()
+    .describe("귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."),
+  departmentNotificationRootCd: zod
+    .string()
+    .nullish()
+    .describe(
+      "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
+    ),
   deptCd: zod.string().nullish(),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
@@ -621,6 +651,21 @@ export const UpdateReportResponse = zod.object({
   plantCd: zod.string().nullish(),
   processCd: zod.string().nullish(),
   flawTypeCd: zod.string().nullish(),
+  departmentNotificationScope: zod
+    .union([
+      zod.literal("contacts"),
+      zod.literal("department"),
+      zod.literal("subtree"),
+      zod.literal(null),
+    ])
+    .nullish()
+    .describe("귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."),
+  departmentNotificationRootCd: zod
+    .string()
+    .nullish()
+    .describe(
+      "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
+    ),
   deptCd: zod.string().nullish(),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
@@ -749,6 +794,21 @@ export const GetReportResponse = zod.object({
   plantCd: zod.string().nullish(),
   processCd: zod.string().nullish(),
   flawTypeCd: zod.string().nullish(),
+  departmentNotificationScope: zod
+    .union([
+      zod.literal("contacts"),
+      zod.literal("department"),
+      zod.literal("subtree"),
+      zod.literal(null),
+    ])
+    .nullish()
+    .describe("귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."),
+  departmentNotificationRootCd: zod
+    .string()
+    .nullish()
+    .describe(
+      "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
+    ),
   deptCd: zod.string().nullish(),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
@@ -885,6 +945,21 @@ export const UpdateReportSyncStatusResponse = zod.object({
   plantCd: zod.string().nullish(),
   processCd: zod.string().nullish(),
   flawTypeCd: zod.string().nullish(),
+  departmentNotificationScope: zod
+    .union([
+      zod.literal("contacts"),
+      zod.literal("department"),
+      zod.literal("subtree"),
+      zod.literal(null),
+    ])
+    .nullish()
+    .describe("귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."),
+  departmentNotificationRootCd: zod
+    .string()
+    .nullish()
+    .describe(
+      "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
+    ),
   deptCd: zod.string().nullish(),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
@@ -1009,6 +1084,21 @@ export const UpdateReportQcBody = zod.object({
     ])
     .optional()
     .describe("QC 워크플로우 상태"),
+  departmentNotificationScope: zod
+    .union([
+      zod.literal("contacts"),
+      zod.literal("department"),
+      zod.literal("subtree"),
+      zod.literal(null),
+    ])
+    .nullish()
+    .describe("귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."),
+  departmentNotificationRootCd: zod
+    .string()
+    .nullish()
+    .describe(
+      "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
+    ),
   deptCd: zod.string().nullish().describe("귀책부서 코드 (원본 수정)"),
   issuingTeam: zod.string().nullish().describe("귀책부서명 (원본 수정)"),
   ncrGbnCd: zod.string().nullish().describe("NCR 구분코드 (원본 수정)"),
@@ -1065,6 +1155,21 @@ export const UpdateReportQcResponse = zod.object({
   plantCd: zod.string().nullish(),
   processCd: zod.string().nullish(),
   flawTypeCd: zod.string().nullish(),
+  departmentNotificationScope: zod
+    .union([
+      zod.literal("contacts"),
+      zod.literal("department"),
+      zod.literal("subtree"),
+      zod.literal(null),
+    ])
+    .nullish()
+    .describe("귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."),
+  departmentNotificationRootCd: zod
+    .string()
+    .nullish()
+    .describe(
+      "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
+    ),
   deptCd: zod.string().nullish(),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
@@ -1208,6 +1313,21 @@ export const UpdateReportStatusResponse = zod.object({
   plantCd: zod.string().nullish(),
   processCd: zod.string().nullish(),
   flawTypeCd: zod.string().nullish(),
+  departmentNotificationScope: zod
+    .union([
+      zod.literal("contacts"),
+      zod.literal("department"),
+      zod.literal("subtree"),
+      zod.literal(null),
+    ])
+    .nullish()
+    .describe("귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."),
+  departmentNotificationRootCd: zod
+    .string()
+    .nullish()
+    .describe(
+      "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
+    ),
   deptCd: zod.string().nullish(),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
@@ -1351,6 +1471,21 @@ export const SubmitQcActionResponse = zod.object({
   plantCd: zod.string().nullish(),
   processCd: zod.string().nullish(),
   flawTypeCd: zod.string().nullish(),
+  departmentNotificationScope: zod
+    .union([
+      zod.literal("contacts"),
+      zod.literal("department"),
+      zod.literal("subtree"),
+      zod.literal(null),
+    ])
+    .nullish()
+    .describe("귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."),
+  departmentNotificationRootCd: zod
+    .string()
+    .nullish()
+    .describe(
+      "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
+    ),
   deptCd: zod.string().nullish(),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
@@ -1575,6 +1710,21 @@ export const TriggerRpaResponse = zod.object({
       plantCd: zod.string().nullish(),
       processCd: zod.string().nullish(),
       flawTypeCd: zod.string().nullish(),
+      departmentNotificationScope: zod
+        .union([
+          zod.literal("contacts"),
+          zod.literal("department"),
+          zod.literal("subtree"),
+          zod.literal(null),
+        ])
+        .nullish()
+        .describe("귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."),
+      departmentNotificationRootCd: zod
+        .string()
+        .nullish()
+        .describe(
+          "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
+        ),
       deptCd: zod.string().nullish(),
       ncrGbnCd: zod.string().nullish(),
       vendorCd: zod
@@ -1843,11 +1993,21 @@ export const ListDepartmentsResponseItem = zod.object({
     .string()
     .nullish()
     .describe("수산톡 API에서 사용할 부서 채널명"),
+  notificationScope: zod
+    .union([
+      zod.literal("contacts"),
+      zod.literal("department"),
+      zod.literal("subtree"),
+      zod.literal(null),
+    ])
+    .nullish(),
+  notificationContactIds: zod.array(zod.number()).optional(),
+  parentDeptCd: zod.string().nullish(),
 });
 export const ListDepartmentsResponse = zod.array(ListDepartmentsResponseItem);
 
 /**
- * @summary Update department Sushantalk channel (admin only)
+ * @summary Update department Sushantalk notification settings (admin only)
  */
 export const UpdateDepartmentParams = zod.object({
   deptCd: zod.coerce.string(),
@@ -1855,12 +2015,27 @@ export const UpdateDepartmentParams = zod.object({
 
 export const updateDepartmentBodySushantalkChannelNameMax = 200;
 
+export const updateDepartmentBodyNotificationContactIdsMax = 100;
+
 export const UpdateDepartmentBody = zod.object({
   sushantalkChannelName: zod
     .string()
     .max(updateDepartmentBodySushantalkChannelNameMax)
-    .nullable()
+    .nullish()
     .describe("수산톡 부서 채널명. null이면 연동 해제."),
+  notificationScope: zod
+    .union([
+      zod.literal("contacts"),
+      zod.literal("department"),
+      zod.literal("subtree"),
+      zod.literal(null),
+    ])
+    .nullish(),
+  notificationContactIds: zod
+    .array(zod.number().min(1))
+    .max(updateDepartmentBodyNotificationContactIdsMax)
+    .optional(),
+  parentDeptCd: zod.string().nullish(),
 });
 
 export const UpdateDepartmentResponse = zod.object({
@@ -1871,6 +2046,16 @@ export const UpdateDepartmentResponse = zod.object({
     .string()
     .nullish()
     .describe("수산톡 API에서 사용할 부서 채널명"),
+  notificationScope: zod
+    .union([
+      zod.literal("contacts"),
+      zod.literal("department"),
+      zod.literal("subtree"),
+      zod.literal(null),
+    ])
+    .nullish(),
+  notificationContactIds: zod.array(zod.number()).optional(),
+  parentDeptCd: zod.string().nullish(),
 });
 
 /**

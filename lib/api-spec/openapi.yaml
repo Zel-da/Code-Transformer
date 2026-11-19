@@ -1173,7 +1173,7 @@ paths:
     patch:
       operationId: updateDepartment
       tags: [items]
-      summary: Update department Sushantalk channel (admin only)
+      summary: Update department Sushantalk notification settings (admin only)
       security:
         - bearerAuth: []
       parameters:
@@ -1694,6 +1694,14 @@ components:
         sushantalkChannelName:
           type: ["string", "null"]
           description: "수산톡 API에서 사용할 부서 채널명"
+        notificationScope:
+          type: ["string", "null"]
+          enum: [contacts, department, subtree, null]
+        notificationContactIds:
+          type: array
+          items: { type: integer }
+        parentDeptCd:
+          type: ["string", "null"]
       required:
         - deptCd
         - deptName
@@ -1748,6 +1756,13 @@ components:
           type: ["string", "null"]
         flawTypeCd:
           type: ["string", "null"]
+        departmentNotificationScope:
+          type: ["string", "null"]
+          enum: [contacts, department, subtree, null]
+          description: "귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."
+        departmentNotificationRootCd:
+          type: ["string", "null"]
+          description: "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작."
         deptCd:
           type: ["string", "null"]
         ncrGbnCd:
@@ -2161,6 +2176,13 @@ components:
           type: string
           enum: [OPEN, IN_REVIEW, PENDING_COLLAB, RESOLVED, APPROVED, ERP_SYNCED]
           description: "QC 워크플로우 상태"
+        departmentNotificationScope:
+          type: ["string", "null"]
+          enum: [contacts, department, subtree, null]
+          description: "귀책부서 DM 수신 범위 변경. null이면 부서 기본값 사용."
+        departmentNotificationRootCd:
+          type: ["string", "null"]
+          description: "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작."
         deptCd:
           type: ["string", "null"]
           description: "귀책부서 코드 (원본 수정)"
@@ -2521,12 +2543,20 @@ components:
 
     DepartmentUpdate:
       type: object
-      required: [sushantalkChannelName]
       properties:
         sushantalkChannelName:
           type: ["string", "null"]
           maxLength: 200
           description: "수산톡 부서 채널명. null이면 연동 해제."
+        notificationScope:
+          type: ["string", "null"]
+          enum: [contacts, department, subtree, null]
+        notificationContactIds:
+          type: array
+          maxItems: 100
+          items: { type: integer, minimum: 1 }
+        parentDeptCd:
+          type: ["string", "null"]
 
     ReportComment:
       type: object

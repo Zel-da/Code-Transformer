@@ -12,6 +12,8 @@ import {
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+import type { DepartmentNotificationScope } from "./departmentNotifications";
+export type { DepartmentNotificationScope } from "./departmentNotifications";
 
 export const itemCodesTable = pgTable("item_codes", {
   id: serial("id").primaryKey(),
@@ -79,6 +81,9 @@ export const departmentsTable = pgTable("departments", {
   isFrequent: boolean("is_frequent").notNull().default(false),
   webhookUrl: text("webhook_url"),
   sushantalkChannelName: text("sushantalk_channel_name"),
+  notificationScope: text("notification_scope").$type<DepartmentNotificationScope>(),
+  notificationContactIds: integer("notification_contact_ids").array().notNull().default([]),
+  parentDeptCd: text("parent_dept_cd"),
 });
 export type Department = typeof departmentsTable.$inferSelect;
 
@@ -162,6 +167,8 @@ export const nonConformityReportsTable = pgTable("non_conformity_reports", {
   flawTypeCd: text("flaw_type_cd"),
   deptCd: text("dept_cd"),
   ncrGbnCd: text("ncr_gbn_cd"),
+  departmentNotificationScope: text("department_notification_scope").$type<DepartmentNotificationScope>(),
+  departmentNotificationRootCd: text("department_notification_root_cd"),
   // 거래처(협력사). vendor_cd는 vendors.vendor_cd 또는 사업자번호(둘 다 허용).
   // vendor_nm은 보고 시점의 거래처명을 그대로 보관(감사용).
   vendorCd: text("vendor_cd"),

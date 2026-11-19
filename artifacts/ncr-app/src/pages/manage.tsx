@@ -17,6 +17,7 @@ import {
 import type { Report, RpaRunResult, UpdateReportBodySyncStatus, DepartmentItem } from "@workspace/api-client-react";
 import { StatusBadge } from "@/components/status-badge";
 import { ProcessManager } from "@/components/process-manager";
+import { DepartmentNotificationSettings } from "@/components/department-notification-settings";
 import { UserProcessSelect, useProcessCatalog, getUserProcessStatus, userProcessWarning, keepProcessForPlant } from "@/components/user-process-select";
 import { format } from "date-fns";
 import { useState, useEffect, useCallback } from "react";
@@ -258,6 +259,7 @@ export default function ManagePage() {
 
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
+  const [usersLoaded, setUsersLoaded] = useState(false);
   const [showUserDialog, setShowUserDialog] = useState(false);
   const [newUserForm, setNewUserForm] = useState<NewUserForm>(EMPTY_USER_FORM);
   const [userSaving, setUserSaving] = useState(false);
@@ -345,6 +347,7 @@ export default function ManagePage() {
     try {
       const data = await apiJson<UserProfile[]>(`${API}/users`);
       setUsers(data);
+      setUsersLoaded(true);
     } catch {
       toast({ title: "사용자 목록 불러오기 실패", variant: "destructive" });
     } finally {
@@ -1352,6 +1355,9 @@ export default function ManagePage() {
 
         {activeTab === "settings" && (
           <div className="space-y-5">
+            {departments.data && usersLoaded && (
+              <DepartmentNotificationSettings departments={departments.data} users={users} />
+            )}
             {/* 부서 채널 알림 */}
             <div data-tour="manage-dept" className="bg-white rounded-2xl border border-[#F2F4F6] overflow-hidden">
               <div className="px-5 py-4 flex items-center gap-3">
@@ -1359,8 +1365,8 @@ export default function ManagePage() {
                   <Send className="h-4 w-4 text-[#4E5968]" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h2 className="font-semibold text-[14px] text-[#191F28]">귀책부서 수산톡 알림</h2>
-                  <p className="text-[12px] text-[#8B95A1]">부서별 수산톡 채널명을 저장하세요. 검토 중·승인 완료·ERP 전송 완료 시 수산톡 API로 알림을 보냅니다.</p>
+                  <h2 className="font-semibold text-[14px] text-[#191F28]">귀책부서 수산톡 채널 알림</h2>
+                  <p className="text-[12px] text-[#8B95A1]">DM 수신 범위가 없는 부서는 등록된 채널로 알립니다. DM만 사용하려면 채널명을 설정할 필요가 없습니다.</p>
                 </div>
               </div>
               <div className="border-t border-[#F2F4F6]">

@@ -6,9 +6,10 @@ import {
   processesTable,
   dispositionsTable,
   departmentsTable,
+  usersTable,
   type Process,
 } from "@workspace/db";
-import { eq, asc, ilike, desc, and, type SQL } from "drizzle-orm";
+import { eq, asc, ilike, desc, and, inArray, sql, type SQL } from "drizzle-orm";
 import {
   CreateProcessBody,
   UpdateProcessBody,
@@ -18,7 +19,8 @@ import {
 } from "@workspace/api-zod";
 import { requireAdmin } from "../middleware/requireAuth.js";
 import { isPatConfigured, sendChannelNotice } from "../lib/sushantalk.js";
-import { writeAuditLog } from "../lib/audit.js";
+import { diffObjects, writeAuditLog } from "../lib/audit.js";
+import { departmentSubtree } from "../lib/departmentNotification.js";
 import { PROCESS_CD_RE, suggestNextProcessCode } from "../lib/processCodes.js";
 import { countProcessUsage, renameUserDefaultProcess } from "../lib/processGuard.js";
 
@@ -279,6 +281,9 @@ const departmentFields = {
   deptName: departmentsTable.deptName,
   isFrequent: departmentsTable.isFrequent,
   sushantalkChannelName: departmentsTable.sushantalkChannelName,
+  notificationScope: departmentsTable.notificationScope,
+  notificationContactIds: departmentsTable.notificationContactIds,
+  parentDeptCd: departmentsTable.parentDeptCd,
 };
 
 router.get("/master/departments", async (req, res): Promise<void> => {
@@ -299,24 +304,59 @@ router.get("/master/departments", async (req, res): Promise<void> => {
 router.patch("/master/departments/:deptCd", requireAdmin, async (req, res): Promise<void> => {
   const deptCd = String(req.params.deptCd);
   const body = UpdateDepartmentBody.safeParse(req.body);
-  if (!body.success) {
-    res.status(400).json({ error: "수산톡 채널명을 200자 이내로 입력해주세요." });
+  if (!body.success || Object.keys(body.data).length === 0) {
+    res.status(400).json({ error: "부서 알림 설정을 확인해주세요." });
     return;
   }
 
-  const sushantalkChannelName = body.data.sushantalkChannelName?.trim() || null;
-  const [updated] = await db
-    .update(departmentsTable)
-    .set({ sushantalkChannelName })
-    .where(eq(departmentsTable.deptCd, deptCd))
-    .returning(departmentFields);
-
-  if (!updated) {
-    res.status(404).json({ error: "부서를 찾을 수 없습니다" });
+  const data = body.data;
+  const result = await db.transaction(async (tx) => {
+    // Lock before reading the tree so concurrent edits cannot introduce a cycle.
+    if (data.parentDeptCd !== undefined) await tx.execute(sql`lock table ${departmentsTable} in share row exclusive mode`);
+    const [current] = await tx.select(departmentFields).from(departmentsTable)
+      .where(eq(departmentsTable.deptCd, deptCd)).for("update");
+    if (!current) return { status: 404, error: "부서를 찾을 수 없습니다." } as const;
+    const { notificationScope = current.notificationScope } = data;
+    const parentDeptCd = data.parentDeptCd === undefined ? current.parentDeptCd : data.parentDeptCd?.trim() || null;
+    const notificationContactIds = data.notificationContactIds === undefined
+      ? current.notificationContactIds
+      : [...new Set(data.notificationContactIds)].sort((a, b) => a - b);
+    if (data.parentDeptCd !== undefined && parentDeptCd !== null) {
+      const all = await tx.select({ deptCd: departmentsTable.deptCd, parentDeptCd: departmentsTable.parentDeptCd }).from(departmentsTable);
+      if (!all.some((dept) => dept.deptCd === parentDeptCd) || departmentSubtree(deptCd, all).includes(parentDeptCd)) {
+        return { status: 400, error: "상위 조직은 현재 부서 또는 산하 조직으로 설정할 수 없습니다." } as const;
+      }
+    }
+    if ((data.notificationScope !== undefined || data.notificationContactIds !== undefined) &&
+        notificationScope === "contacts" && !notificationContactIds.length) {
+      return { status: 400, error: "지정 담당자를 한 명 이상 선택해주세요." } as const;
+    }
+    if (data.notificationContactIds !== undefined && notificationContactIds.length) {
+      const contacts = await tx.select({ id: usersTable.id, email: usersTable.email, notifyLevel: usersTable.notifyLevel }).from(usersTable)
+        .where(and(eq(usersTable.isActive, true), eq(usersTable.deptCd, deptCd), inArray(usersTable.id, notificationContactIds)));
+      if (contacts.length !== notificationContactIds.length || contacts.some((u) => !u.email?.trim() || u.notifyLevel === "none")) {
+        return { status: 400, error: "지정 담당자는 소속 부서의 이메일이 등록된 활성 알림 수신자여야 합니다." } as const;
+      }
+    }
+    const [updated] = await tx.update(departmentsTable).set({
+      sushantalkChannelName: data.sushantalkChannelName === undefined
+        ? current.sushantalkChannelName : data.sushantalkChannelName?.trim() || null,
+      notificationScope, notificationContactIds, parentDeptCd,
+    }).where(eq(departmentsTable.deptCd, deptCd)).returning(departmentFields);
+    return { status: 200, current, updated: updated! } as const;
+  });
+  if (result.status !== 200) {
+    res.status(result.status).json({ error: result.error });
     return;
   }
-  req.log.info({ deptCd, hasChannel: !!sushantalkChannelName }, "Department Sushantalk channel updated");
-  res.json(updated);
+  const { before, after } = diffObjects(result.current, result.updated);
+  if (Object.keys(after).length) {
+    await writeAuditLog({
+      actorId: req.auth!.userId, actorName: req.auth!.username, action: "DEPARTMENT_NOTIFICATION_UPDATED",
+      targetType: "department", detail: deptCd, before, after,
+    });
+  }
+  res.json(result.updated);
 });
 
 router.post("/master/departments/:deptCd/test-channel", requireAdmin, async (req, res): Promise<void> => {
