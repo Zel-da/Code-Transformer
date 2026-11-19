@@ -14,9 +14,10 @@ import {
   UpdateProcessBody,
   UpdateProcessParams,
   DeleteProcessParams,
+  UpdateDepartmentBody,
 } from "@workspace/api-zod";
 import { requireAdmin } from "../middleware/requireAuth.js";
-import { sendSushantalkToUrl } from "../lib/sushantalk.js";
+import { isPatConfigured, sendChannelNotice } from "../lib/sushantalk.js";
 import { writeAuditLog } from "../lib/audit.js";
 import { PROCESS_CD_RE, suggestNextProcessCode } from "../lib/processCodes.js";
 import { countProcessUsage, renameUserDefaultProcess } from "../lib/processGuard.js";
@@ -273,16 +274,23 @@ router.get("/master/dispositions", async (_req, res): Promise<void> => {
   res.json(rows);
 });
 
+const departmentFields = {
+  deptCd: departmentsTable.deptCd,
+  deptName: departmentsTable.deptName,
+  isFrequent: departmentsTable.isFrequent,
+  sushantalkChannelName: departmentsTable.sushantalkChannelName,
+};
+
 router.get("/master/departments", async (req, res): Promise<void> => {
   const { search } = req.query as { search?: string };
   const rows = search
     ? await db
-        .select()
+        .select(departmentFields)
         .from(departmentsTable)
         .where(ilike(departmentsTable.deptName, `%${search}%`))
         .orderBy(desc(departmentsTable.isFrequent), asc(departmentsTable.deptName))
     : await db
-        .select()
+        .select(departmentFields)
         .from(departmentsTable)
         .orderBy(desc(departmentsTable.isFrequent), asc(departmentsTable.deptName));
   res.json(rows);
@@ -290,33 +298,32 @@ router.get("/master/departments", async (req, res): Promise<void> => {
 
 router.patch("/master/departments/:deptCd", requireAdmin, async (req, res): Promise<void> => {
   const deptCd = String(req.params.deptCd);
-  const { webhookUrl } = req.body as { webhookUrl?: string | null };
-
-  const [existing] = await db
-    .select({ deptCd: departmentsTable.deptCd })
-    .from(departmentsTable)
-    .where(eq(departmentsTable.deptCd, deptCd));
-
-  if (!existing) {
-    res.status(404).json({ error: "Department not found" });
+  const body = UpdateDepartmentBody.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: "수산톡 채널명을 200자 이내로 입력해주세요." });
     return;
   }
 
+  const sushantalkChannelName = body.data.sushantalkChannelName?.trim() || null;
   const [updated] = await db
     .update(departmentsTable)
-    .set({ webhookUrl: webhookUrl ?? null })
+    .set({ sushantalkChannelName })
     .where(eq(departmentsTable.deptCd, deptCd))
-    .returning();
+    .returning(departmentFields);
 
-  req.log.info({ deptCd, hasWebhook: !!webhookUrl }, "Department webhook updated");
+  if (!updated) {
+    res.status(404).json({ error: "부서를 찾을 수 없습니다" });
+    return;
+  }
+  req.log.info({ deptCd, hasChannel: !!sushantalkChannelName }, "Department Sushantalk channel updated");
   res.json(updated);
 });
 
-router.post("/master/departments/:deptCd/test-webhook", requireAdmin, async (req, res): Promise<void> => {
+router.post("/master/departments/:deptCd/test-channel", requireAdmin, async (req, res): Promise<void> => {
   const deptCd = String(req.params.deptCd);
 
   const [dept] = await db
-    .select()
+    .select(departmentFields)
     .from(departmentsTable)
     .where(eq(departmentsTable.deptCd, deptCd));
 
@@ -324,21 +331,29 @@ router.post("/master/departments/:deptCd/test-webhook", requireAdmin, async (req
     res.status(404).json({ error: "부서를 찾을 수 없습니다" });
     return;
   }
-  if (!dept.webhookUrl) {
-    res.status(400).json({ error: "Webhook URL이 설정되지 않았습니다. 먼저 저장하세요." });
+  if (!dept.sushantalkChannelName) {
+    res.status(400).json({ error: "수산톡 채널명을 먼저 저장해주세요." });
+    return;
+  }
+  if (!isPatConfigured()) {
+    res.status(503).json({ error: "서버의 수산톡 API 연동 설정을 확인해주세요." });
     return;
   }
 
   try {
-    await sendSushantalkToUrl(
-      dept.webhookUrl,
-      `[✅ 테스트] 안녕하세요!\n부적합 보고 시스템 Webhook 연동 테스트입니다.\n${dept.deptName} 채널이 정상 연결되었습니다.`,
-    );
-    req.log.info({ deptCd }, "Webhook test sent successfully");
-    res.json({ ok: true, message: "테스트 메시지를 발송했습니다" });
+    const sent = await sendChannelNotice({
+      channelName: dept.sushantalkChannelName,
+      content: `[NCR 테스트] ${dept.deptName} 수산톡 API 알림 연동 테스트입니다.`,
+    });
+    if (!sent) {
+      res.status(503).json({ error: "서버의 수산톡 API 연동 설정을 확인해주세요." });
+      return;
+    }
+    req.log.info({ deptCd }, "Department channel test sent");
+    res.status(204).end();
   } catch (err) {
-    req.log.warn({ err, deptCd }, "Webhook test failed");
-    res.status(502).json({ error: "Webhook 발송 실패", detail: String(err) });
+    req.log.warn({ err, deptCd }, "Department channel test failed");
+    res.status(502).json({ error: "수산톡 발송에 실패했습니다. 채널명과 API 토큰 권한을 확인해주세요." });
   }
 });
 

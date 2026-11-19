@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { db, usersTable, departmentsTable, reportCommentsTable } from "@workspace/db";
 import type { NonConformityReport } from "@workspace/db";
 import {
-  sendSushantalkToUrl,
+  sendChannelNotice,
   sendSushantalkMessage,
   sendBulkDm,
   isPatConfigured,
@@ -20,11 +20,11 @@ type UserRole = "admin" | "worker" | "reviewer" | "approver" | "collaborator";
  * 상태별 역할 기반 라우팅 매핑 (業務要件)
  *
  * OPEN          → QC담당자(reviewer/approver) = To,  구매/생산팀장(admin) = CC
- * IN_REVIEW     → 등록자(귀책부서 webhook) = To,     QC(reviewer/approver) = CC
+ * IN_REVIEW     → 등록자(귀책부서 채널) = To,     QC(reviewer/approver) = CC
  * PENDING_COLLAB → @tagged 담당자 = To (자동 조회)
  * RESOLVED      → 승인자(approver) = To,             QC/admin = CC
- * APPROVED      → RPA담당자(admin) = To,              등록자(귀책부서 webhook)+QC = CC
- * ERP_SYNCED    → 등록자(귀책부서 webhook)+QC = To
+ * APPROVED      → RPA담당자(admin) = To,              등록자(귀책부서 채널)+QC = CC
+ * ERP_SYNCED    → 등록자(귀책부서 채널)+QC = To
  */
 const STATUS_ROUTING: Record<QcStatus, { toRoles: UserRole[]; ccRoles: UserRole[] }> = {
   OPEN:           { toRoles: ["reviewer", "approver"], ccRoles: ["admin"] },
@@ -134,21 +134,21 @@ function buildCcMessage(
 }
 
 // ────────────────────────────────────────────────────────────────
-// Dept webhook helper (cached per call)
+// Dept channel helper (cached per call)
 // ────────────────────────────────────────────────────────────────
 
-async function getDeptWebhook(
+async function getDeptChannel(
   deptCd: string,
   cache: Map<string, string | null>,
 ): Promise<string | null> {
   if (cache.has(deptCd)) return cache.get(deptCd)!;
   const [dept] = await db
-    .select({ webhookUrl: departmentsTable.webhookUrl })
+    .select({ channelName: departmentsTable.sushantalkChannelName })
     .from(departmentsTable)
     .where(eq(departmentsTable.deptCd, deptCd));
-  const url = dept?.webhookUrl ?? null;
-  cache.set(deptCd, url);
-  return url;
+  const channelName = dept?.channelName ?? null;
+  cache.set(deptCd, channelName);
+  return channelName;
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -179,10 +179,8 @@ async function fetchTaggedUserIds(reportId: number): Promise<number[]> {
  *
  * PAT 토큰 설정 시 (SUSHANTALK_BASE_URL + SUSHANTALK_PAT_TOKEN):
  *   → 이메일이 등록된 사용자에게 개인 DM 직접 발송
- *   → 이메일 미등록 사용자는 기존 부서 webhook으로 fallback
- *
- * PAT 토큰 미설정 시:
- *   → 기존 방식(부서 webhook URL) 그대로 사용
+ *   → 이메일 미등록 사용자는 설정된 부서 채널에 API로 발송
+ *   → 귀책부서 공지도 같은 API를 사용하며, 부서 웹훅으로 대체하지 않음
  *
  * - To 수신자 (notifyLevel='to')  : 상세 메시지 수신
  * - CC 수신자 (notifyLevel='cc')  : 요약(참조) 메시지 수신
@@ -208,15 +206,15 @@ export async function notifyStatusTransition(opts: {
     const dmTo: SushantalkRecipient[] = [];
     const dmCc: SushantalkRecipient[] = [];
 
-    // ── webhook fallback 수신자 ────────────────────────────────
-    const webhookMap = new Map<string, { hasTo: boolean; hasCC: boolean }>();
+    // ── 부서 채널 수신자 ────────────────────────────────
+    const channelMap = new Map<string, { hasTo: boolean; hasCC: boolean }>();
 
-    function accWebhook(url: string | null, isTo: boolean) {
-      if (!url) return;
-      const e = webhookMap.get(url) ?? { hasTo: false, hasCC: false };
+    function accChannel(channelName: string | null, isTo: boolean) {
+      if (!channelName) return;
+      const e = channelMap.get(channelName) ?? { hasTo: false, hasCC: false };
       if (isTo) e.hasTo = true;
       else e.hasCC = true;
-      webhookMap.set(url, e);
+      channelMap.set(channelName, e);
     }
 
     // ── 1. Resolve role-based recipients ───────────────────────
@@ -254,10 +252,9 @@ export async function notifyStatusTransition(opts: {
           if (isTo) dmTo.push({ toEmail: u.email });
           else dmCc.push({ toEmail: u.email });
         } else {
-          // webhook fallback
+          // 개인 DM 수신 주소가 없으면 부서 채널로 발송
           if (!u.deptCd) continue;
-          const url = await getDeptWebhook(u.deptCd, deptCache);
-          accWebhook(url, isTo);
+          accChannel(await getDeptChannel(u.deptCd, deptCache), isTo);
         }
       }
     }
@@ -287,19 +284,17 @@ export async function notifyStatusTransition(opts: {
             else dmCc.push({ toEmail: u.email });
           } else {
             if (!u.deptCd) continue;
-            const url = await getDeptWebhook(u.deptCd, deptCache);
-            accWebhook(url, isTo);
+            accChannel(await getDeptChannel(u.deptCd, deptCache), isTo);
           }
         }
       }
     }
 
-    // ── 3. 귀책부서 webhook — 등록자 대리 수신 ─────────────────
-    // (부서 webhook 기반 고정: 개인 이메일 대신 부서 채널로 발송)
+    // ── 3. 귀책부서 채널 — 등록자 대리 수신 ─────────────────
     if (report.deptCd && (to === "IN_REVIEW" || to === "APPROVED" || to === "ERP_SYNCED")) {
-      const deptUrl = await getDeptWebhook(report.deptCd, deptCache);
+      const deptChannel = await getDeptChannel(report.deptCd, deptCache);
       const isTo = to === "IN_REVIEW" || to === "ERP_SYNCED";
-      accWebhook(deptUrl, isTo);
+      accChannel(deptChannel, isTo);
     }
 
     // ── 4. Dispatch ──────────────────────────────────────────
@@ -330,17 +325,15 @@ export async function notifyStatusTransition(opts: {
       }
     }
 
-    // 4b. webhook fallback 발송
-    for (const [url, { hasTo, hasCC }] of webhookMap) {
-      if (hasTo) {
-        dispatches.push(
-          sendSushantalkToUrl(url, toMsg).catch((e) => log.warn({ e, url }, "dept webhook To failed")),
-        );
-      } else if (hasCC) {
-        dispatches.push(
-          sendSushantalkToUrl(url, ccMsg).catch((e) => log.warn({ e, url }, "dept webhook CC failed")),
-        );
-      }
+    // 4b. 부서 채널 공지는 수산톡 API로만 발송한다.
+    let departmentChannelSent = false;
+    for (const [channelName, { hasTo }] of channelMap) {
+      dispatches.push(sendChannelNotice({ channelName, content: hasTo ? toMsg : ccMsg, botName: BOT_NAME })
+        .then((sent) => {
+          if (sent) departmentChannelSent = true;
+          else log.warn({ channelName }, "Department channel notice skipped: Sushantalk API not configured");
+        })
+        .catch((err) => log.warn({ err, channelName }, "Department channel notice failed")));
     }
     await Promise.all(dispatches);
 
@@ -355,7 +348,7 @@ export async function notifyStatusTransition(opts: {
       log.info({ channel, to }, "main channel notified");
     }
 
-    const anySent = mainChannelSent || webhookMap.size > 0 || dmTo.length > 0 || dmCc.length > 0;
+    const anySent = mainChannelSent || departmentChannelSent || dmTo.length > 0 || dmCc.length > 0;
     const sentAt = anySent ? new Date() : null;
     return { sentAt, channel: report.productType === "개발" ? "lab" : "qc" };
   } catch (err) {
@@ -370,7 +363,7 @@ export async function notifyStatusTransition(opts: {
 
 /**
  * SLA 24시간 초과로 보고서가 잠금 처리될 때 호출.
- * QC/lab 채널 + 귀책부서 webhook + (PAT 설정 시) reviewer/approver 개인 DM
+ * QC/lab 채널 + 귀책부서 채널 + (PAT 설정 시) reviewer/approver 개인 DM
  */
 export async function notifySlaLocked(report: NonConformityReport): Promise<void> {
   const appUrl = process.env.APP_URL ?? "https://your-app.replit.app";
@@ -399,14 +392,16 @@ export async function notifySlaLocked(report: NonConformityReport): Promise<void
       ),
     );
 
-    // 2. 귀책부서 webhook
+    // 2. 귀책부서 채널
     if (report.deptCd) {
-      const deptUrl = await getDeptWebhook(report.deptCd, deptCache);
-      if (deptUrl) {
+      const deptChannel = await getDeptChannel(report.deptCd, deptCache);
+      if (deptChannel) {
         dispatches.push(
-          sendSushantalkToUrl(deptUrl, msg).catch((e) =>
-            log.warn({ e }, "SLA dept webhook failed"),
-          ),
+          sendChannelNotice({ channelName: deptChannel, content: msg, botName: BOT_NAME })
+            .then((sent) => {
+              if (!sent) log.warn("SLA department notice skipped: Sushantalk API not configured");
+            })
+            .catch((err) => log.warn({ err }, "SLA department channel notice failed")),
         );
       }
     }

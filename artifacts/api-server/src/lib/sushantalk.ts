@@ -1,7 +1,7 @@
 import { logger } from "./logger.js";
 
 // ────────────────────────────────────────────────────────────────
-// 레거시 채널 webhook (부서 단위 발송)
+// 레거시 QC/lab 메인 채널 webhook
 // ────────────────────────────────────────────────────────────────
 
 type SushantalkChannel = "qc" | "lab";
@@ -180,6 +180,7 @@ export async function sendChannelNotice(opts: SendChannelOptions): Promise<boole
 
   const res = await fetch(`${cfg.baseUrl}/api/external/v1/messages`, {
     method: "POST",
+    signal: AbortSignal.timeout(10_000),
     headers: {
       "Authorization": `Bearer ${cfg.token}`,
       "Content-Type": "application/json",
@@ -188,8 +189,7 @@ export async function sendChannelNotice(opts: SendChannelOptions): Promise<boole
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Sushantalk channel notice failed: ${res.status} ${text}`);
+    throw new Error(`Sushantalk channel notice failed: ${res.status}`);
   }
   return true;
 }

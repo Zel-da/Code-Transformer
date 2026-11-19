@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { eq, and, inArray } from "drizzle-orm";
 import { db, reportCommentsTable, nonConformityReportsTable, usersTable, departmentsTable } from "@workspace/db";
 import { requireAuth } from "../middleware/requireAuth.js";
-import { sendSushantalkToUrl } from "../lib/sushantalk.js";
+import { sendChannelNotice } from "../lib/sushantalk.js";
 import { writeAuditLog } from "../lib/audit.js";
 import { z } from "zod";
 
@@ -93,7 +93,7 @@ router.post("/reports/:id/comments", requireAuth, async (req, res): Promise<void
   req.log.info({ reportId, commentId: comment.id, by: authorId }, "Report comment created");
   res.status(201).json(comment);
 
-  // Fire-and-forget: @태그 된 사용자 부서 웹훅으로 알림 발송
+  // Fire-and-forget: @태그 된 사용자 부서 채널에 수산톡 API로 알림 발송
   if (parsed.data.taggedUserIds.length > 0) {
     (async () => {
       try {
@@ -107,17 +107,18 @@ router.post("/reports/:id/comments", requireAuth, async (req, res): Promise<void
 
         for (const deptCd of deptCds) {
           const [dept] = await db
-            .select({ webhookUrl: departmentsTable.webhookUrl })
+            .select({ channelName: departmentsTable.sushantalkChannelName })
             .from(departmentsTable)
             .where(eq(departmentsTable.deptCd, deptCd));
 
-          if (dept?.webhookUrl) {
+          if (dept?.channelName) {
             const names = mentionedUsers
               .filter((u) => u.deptCd === deptCd)
               .map((u) => u.displayName)
               .join(", ");
             const text = `[협업 의견 알림] ${authorName}님이 보고서 #${reportId} (${report.itemCode})에서 ${names}님을 언급하였습니다.\n의견: ${parsed.data.body.slice(0, 200)}\n링크: ${appUrl}/qc/${reportId}`;
-            await sendSushantalkToUrl(dept.webhookUrl, text);
+            await sendChannelNotice({ channelName: dept.channelName, content: text })
+              .catch((err) => req.log.warn({ err, deptCd }, "@tag department channel notice failed"));
           }
         }
       } catch (err) {

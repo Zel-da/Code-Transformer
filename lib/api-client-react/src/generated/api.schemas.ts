@@ -86,10 +86,10 @@ export interface DepartmentItem {
   deptName: string;
   isFrequent: boolean;
   /**
-   * 수산톡 부서 채널 Webhook URL
+   * 수산톡 API에서 사용할 부서 채널명
    * @nullable
    */
-  webhookUrl?: string | null;
+  sushantalkChannelName?: string | null;
 }
 
 export type ReportSyncStatus =
@@ -1016,12 +1016,13 @@ export interface LoginResponse {
   user: UserProfile;
 }
 
-export interface UpdateDepartmentBody {
+export interface DepartmentUpdate {
   /**
-   * 수산톡 부서 채널 Webhook URL
+   * 수산톡 부서 채널명. null이면 연동 해제.
+   * @maxLength 200
    * @nullable
    */
-  webhookUrl?: string | null;
+  sushantalkChannelName: string | null;
 }
 
 export interface ReportComment {

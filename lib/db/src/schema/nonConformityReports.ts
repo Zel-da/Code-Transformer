@@ -78,6 +78,7 @@ export const departmentsTable = pgTable("departments", {
   deptName: text("dept_name").notNull(),
   isFrequent: boolean("is_frequent").notNull().default(false),
   webhookUrl: text("webhook_url"),
+  sushantalkChannelName: text("sushantalk_channel_name"),
 });
 export type Department = typeof departmentsTable.$inferSelect;
 

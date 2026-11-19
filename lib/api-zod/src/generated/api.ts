@@ -1839,26 +1839,45 @@ export const ListDepartmentsResponseItem = zod.object({
   deptCd: zod.string(),
   deptName: zod.string(),
   isFrequent: zod.boolean(),
-  webhookUrl: zod.string().nullish().describe("수산톡 부서 채널 Webhook URL"),
+  sushantalkChannelName: zod
+    .string()
+    .nullish()
+    .describe("수산톡 API에서 사용할 부서 채널명"),
 });
 export const ListDepartmentsResponse = zod.array(ListDepartmentsResponseItem);
 
 /**
- * @summary Update department webhook URL (admin only)
+ * @summary Update department Sushantalk channel (admin only)
  */
 export const UpdateDepartmentParams = zod.object({
   deptCd: zod.coerce.string(),
 });
 
+export const updateDepartmentBodySushantalkChannelNameMax = 200;
+
 export const UpdateDepartmentBody = zod.object({
-  webhookUrl: zod.string().nullish().describe("수산톡 부서 채널 Webhook URL"),
+  sushantalkChannelName: zod
+    .string()
+    .max(updateDepartmentBodySushantalkChannelNameMax)
+    .nullable()
+    .describe("수산톡 부서 채널명. null이면 연동 해제."),
 });
 
 export const UpdateDepartmentResponse = zod.object({
   deptCd: zod.string(),
   deptName: zod.string(),
   isFrequent: zod.boolean(),
-  webhookUrl: zod.string().nullish().describe("수산톡 부서 채널 Webhook URL"),
+  sushantalkChannelName: zod
+    .string()
+    .nullish()
+    .describe("수산톡 API에서 사용할 부서 채널명"),
+});
+
+/**
+ * @summary Send a test message to the saved Sushantalk channel (admin only)
+ */
+export const TestDepartmentChannelParams = zod.object({
+  deptCd: zod.coerce.string(),
 });
 
 /**

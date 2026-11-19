@@ -9,6 +9,7 @@ import {
   useGetReportStats,
   useListDepartments,
   useUpdateDepartment,
+  getListDepartmentsQueryKey,
   getListReportsQueryKey,
   getGetReportStatsQueryKey,
   getGetReportQueryKey,
@@ -52,7 +53,6 @@ import {
   BarChart3,
   FlaskConical,
   Clock,
-  Webhook,
   Save,
   Send,
   Mail,
@@ -278,7 +278,7 @@ export default function ManagePage() {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [auditLogsLoading, setAuditLogsLoading] = useState(false);
 
-  const [deptWebhooks, setDeptWebhooks] = useState<Record<string, string>>({});
+  const [deptChannelEdits, setDeptChannelEdits] = useState<Record<string, string>>({});
   const [deptSaving, setDeptSaving] = useState<Record<string, boolean>>({});
   const [deptTesting, setDeptTesting] = useState<Record<string, boolean>>({});
 
@@ -292,22 +292,19 @@ export default function ManagePage() {
   const processCatalog = useProcessCatalog();
   const updateDept = useUpdateDepartment();
 
-  useEffect(() => {
-    if (departments.data) {
-      const init: Record<string, string> = {};
-      for (const d of departments.data) {
-        init[d.deptCd] = d.webhookUrl ?? "";
-      }
-      setDeptWebhooks(init);
-    }
-  }, [departments.data]);
-
-  const handleSaveDeptWebhook = async (deptCd: string) => {
+  const handleSaveDeptChannel = async (deptCd: string, channelName: string) => {
     setDeptSaving((prev) => ({ ...prev, [deptCd]: true }));
     try {
-      await updateDept.mutateAsync({ deptCd, data: { webhookUrl: deptWebhooks[deptCd] || null } });
-      departments.refetch();
-      toast({ title: "Webhook URL 저장 완료" });
+      const updated = await updateDept.mutateAsync({ deptCd, data: { sushantalkChannelName: channelName.trim() || null } });
+      queryClient.setQueryData<DepartmentItem[]>(getListDepartmentsQueryKey(), (current) =>
+        current?.map((dept) => dept.deptCd === deptCd ? updated : dept));
+      void queryClient.invalidateQueries({ queryKey: getListDepartmentsQueryKey() });
+      setDeptChannelEdits((prev) => {
+        const next = { ...prev };
+        delete next[deptCd];
+        return next;
+      });
+      toast({ title: "수산톡 채널 설정 저장 완료" });
     } catch {
       toast({ title: "저장 실패", variant: "destructive" });
     } finally {
@@ -315,11 +312,11 @@ export default function ManagePage() {
     }
   };
 
-  const handleTestWebhook = async (deptCd: string) => {
+  const handleTestDeptChannel = async (deptCd: string) => {
     setDeptTesting((prev) => ({ ...prev, [deptCd]: true }));
     try {
-      await apiJson(`${API}/master/departments/${encodeURIComponent(deptCd)}/test-webhook`, { method: "POST" });
-      toast({ title: "✅ 테스트 메시지 발송 완료", description: "수산톡 채널을 확인해주세요" });
+      await apiJson(`${API}/master/departments/${encodeURIComponent(deptCd)}/test-channel`, { method: "POST" });
+      toast({ title: "테스트 메시지 발송 완료", description: "저장한 수산톡 채널을 확인해주세요" });
     } catch (err: unknown) {
       toast({
         title: "발송 실패",
@@ -1355,25 +1352,33 @@ export default function ManagePage() {
 
         {activeTab === "settings" && (
           <div className="space-y-5">
-            {/* Webhook */}
+            {/* 부서 채널 알림 */}
             <div data-tour="manage-dept" className="bg-white rounded-2xl border border-[#F2F4F6] overflow-hidden">
               <div className="px-5 py-4 flex items-center gap-3">
                 <div className="p-1.5 bg-[#F2F4F6] rounded-lg">
-                  <Webhook className="h-4 w-4 text-[#4E5968]" />
+                  <Send className="h-4 w-4 text-[#4E5968]" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h2 className="font-semibold text-[14px] text-[#191F28]">귀책 부서 알림 Webhook</h2>
-                  <p className="text-[12px] text-[#8B95A1]">부서별 수산톡 채널 Webhook URL 설정 (부적합 접수 시 자동 알림)</p>
+                  <h2 className="font-semibold text-[14px] text-[#191F28]">귀책부서 수산톡 알림</h2>
+                  <p className="text-[12px] text-[#8B95A1]">부서별 수산톡 채널명을 저장하세요. 검토 중·승인 완료·ERP 전송 완료 시 수산톡 API로 알림을 보냅니다.</p>
                 </div>
               </div>
               <div className="border-t border-[#F2F4F6]">
                 {departments.isLoading ? (
                   <div className="px-5 py-6 text-center text-[13px] text-[#8B95A1]">불러오는 중...</div>
+                ) : departments.isError ? (
+                  <div className="px-5 py-6 text-center text-[13px]">부서 설정을 불러오지 못했습니다.</div>
                 ) : !departments.data || departments.data.length === 0 ? (
                   <div className="px-5 py-6 text-center text-[13px] text-[#8B95A1]">등록된 부서가 없습니다</div>
                 ) : (
                   <div className="divide-y divide-[#F2F4F6]">
-                    {departments.data.map((dept: DepartmentItem) => (
+                    {departments.data.map((dept) => {
+                      const savedChannel = dept.sushantalkChannelName ?? "";
+                      const channelName = deptChannelEdits[dept.deptCd] ?? savedChannel;
+                      const hasChanges = channelName.trim() !== savedChannel;
+                      const busy = !!(deptSaving[dept.deptCd] || deptTesting[dept.deptCd]);
+                      const canTest = !!savedChannel && !hasChanges && !busy;
+                      return (
                       <div key={dept.deptCd} className="px-5 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                         <div className="w-full sm:w-28 sm:shrink-0">
                           <p className="text-[13px] font-semibold text-[#191F28]">{dept.deptName}</p>
@@ -1381,23 +1386,26 @@ export default function ManagePage() {
                         </div>
                         <Input
                           className="flex-1 h-9 text-[12px] font-mono"
-                          placeholder="https://talk.ssusantalk.com/hooks/..."
-                          value={deptWebhooks[dept.deptCd] ?? ""}
-                          onChange={(e) => setDeptWebhooks((prev) => ({ ...prev, [dept.deptCd]: e.target.value }))}
+                          aria-label={`${dept.deptName} 수산톡 채널명`}
+                          placeholder="수산톡 채널명"
+                          maxLength={200}
+                          disabled={busy}
+                          value={channelName}
+                          onChange={(e) => setDeptChannelEdits((prev) => ({ ...prev, [dept.deptCd]: e.target.value }))}
                         />
                         <button
-                          onClick={() => handleSaveDeptWebhook(dept.deptCd)}
-                          disabled={deptSaving[dept.deptCd]}
-                          className={`${BTN_GHOST} flex items-center gap-1 text-[12px] px-3 py-2 self-start sm:self-auto shrink-0 ${deptSaving[dept.deptCd] ? "opacity-50 cursor-not-allowed" : ""}`}
+                          onClick={() => handleSaveDeptChannel(dept.deptCd, channelName)}
+                          disabled={!hasChanges || busy}
+                          className={`${BTN_GHOST} flex items-center gap-1 text-[12px] px-3 py-2 self-start sm:self-auto shrink-0 disabled:opacity-50`}
                         >
                           <Save className="h-3.5 w-3.5" />
                           저장
                         </button>
                         <button
-                          onClick={() => handleTestWebhook(dept.deptCd)}
-                          disabled={!deptWebhooks[dept.deptCd] || deptTesting[dept.deptCd]}
-                          title={!deptWebhooks[dept.deptCd] ? "URL을 먼저 입력 후 저장하세요" : "테스트 메시지 발송"}
-                          className={`${BTN_GHOST} flex items-center gap-1 text-[12px] px-3 py-2 self-start sm:self-auto shrink-0 ${(!deptWebhooks[dept.deptCd] || deptTesting[dept.deptCd]) ? "opacity-40 cursor-not-allowed" : "text-indigo-600 hover:bg-indigo-50"}`}
+                          onClick={() => handleTestDeptChannel(dept.deptCd)}
+                          disabled={!canTest}
+                          title={!savedChannel || hasChanges ? "채널명을 먼저 저장하세요" : "저장한 채널로 테스트 메시지 발송"}
+                          className={`${BTN_GHOST} flex items-center gap-1 text-[12px] px-3 py-2 self-start sm:self-auto shrink-0 ${canTest ? "text-indigo-600 hover:bg-indigo-50" : "opacity-40 cursor-not-allowed"}`}
                         >
                           {deptTesting[dept.deptCd] ? (
                             <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -1407,7 +1415,8 @@ export default function ManagePage() {
                           테스트
                         </button>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

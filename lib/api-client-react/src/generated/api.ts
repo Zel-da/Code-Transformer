@@ -26,6 +26,7 @@ import type {
   CreateReportBody,
   CreateUserBody,
   DepartmentItem,
+  DepartmentUpdate,
   EndSsoSession200,
   ErrorEnvelope,
   ExportReportsXlsxParams,
@@ -57,7 +58,6 @@ import type {
   SetUserActiveBody,
   StartSsoLoginParams,
   UpdateCommentBody,
-  UpdateDepartmentBody,
   UpdateProcessBody,
   UpdateReportBody,
   UpdateStatusBody,
@@ -3385,7 +3385,7 @@ export function useListDepartments<
 }
 
 /**
- * @summary Update department webhook URL (admin only)
+ * @summary Update department Sushantalk channel (admin only)
  */
 export const getUpdateDepartmentUrl = (deptCd: string) => {
   return `/api/master/departments/${deptCd}`;
@@ -3393,14 +3393,14 @@ export const getUpdateDepartmentUrl = (deptCd: string) => {
 
 export const updateDepartment = async (
   deptCd: string,
-  updateDepartmentBody: UpdateDepartmentBody,
+  departmentUpdate: DepartmentUpdate,
   options?: RequestInit,
 ): Promise<DepartmentItem> => {
   return customFetch<DepartmentItem>(getUpdateDepartmentUrl(deptCd), {
     ...options,
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...options?.headers },
-    body: JSON.stringify(updateDepartmentBody),
+    body: JSON.stringify(departmentUpdate),
   });
 };
 
@@ -3411,14 +3411,14 @@ export const getUpdateDepartmentMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updateDepartment>>,
     TError,
-    { deptCd: string; data: BodyType<UpdateDepartmentBody> },
+    { deptCd: string; data: BodyType<DepartmentUpdate> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateDepartment>>,
   TError,
-  { deptCd: string; data: BodyType<UpdateDepartmentBody> },
+  { deptCd: string; data: BodyType<DepartmentUpdate> },
   TContext
 > => {
   const mutationKey = ["updateDepartment"];
@@ -3432,7 +3432,7 @@ export const getUpdateDepartmentMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateDepartment>>,
-    { deptCd: string; data: BodyType<UpdateDepartmentBody> }
+    { deptCd: string; data: BodyType<DepartmentUpdate> }
   > = (props) => {
     const { deptCd, data } = props ?? {};
 
@@ -3445,11 +3445,11 @@ export const getUpdateDepartmentMutationOptions = <
 export type UpdateDepartmentMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateDepartment>>
 >;
-export type UpdateDepartmentMutationBody = BodyType<UpdateDepartmentBody>;
+export type UpdateDepartmentMutationBody = BodyType<DepartmentUpdate>;
 export type UpdateDepartmentMutationError = ErrorType<ErrorEnvelope>;
 
 /**
- * @summary Update department webhook URL (admin only)
+ * @summary Update department Sushantalk channel (admin only)
  */
 export const useUpdateDepartment = <
   TError = ErrorType<ErrorEnvelope>,
@@ -3458,17 +3458,101 @@ export const useUpdateDepartment = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updateDepartment>>,
     TError,
-    { deptCd: string; data: BodyType<UpdateDepartmentBody> },
+    { deptCd: string; data: BodyType<DepartmentUpdate> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof updateDepartment>>,
   TError,
-  { deptCd: string; data: BodyType<UpdateDepartmentBody> },
+  { deptCd: string; data: BodyType<DepartmentUpdate> },
   TContext
 > => {
   return useMutation(getUpdateDepartmentMutationOptions(options));
+};
+
+/**
+ * @summary Send a test message to the saved Sushantalk channel (admin only)
+ */
+export const getTestDepartmentChannelUrl = (deptCd: string) => {
+  return `/api/master/departments/${deptCd}/test-channel`;
+};
+
+export const testDepartmentChannel = async (
+  deptCd: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getTestDepartmentChannelUrl(deptCd), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getTestDepartmentChannelMutationOptions = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof testDepartmentChannel>>,
+    TError,
+    { deptCd: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof testDepartmentChannel>>,
+  TError,
+  { deptCd: string },
+  TContext
+> => {
+  const mutationKey = ["testDepartmentChannel"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof testDepartmentChannel>>,
+    { deptCd: string }
+  > = (props) => {
+    const { deptCd } = props ?? {};
+
+    return testDepartmentChannel(deptCd, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TestDepartmentChannelMutationResult = NonNullable<
+  Awaited<ReturnType<typeof testDepartmentChannel>>
+>;
+
+export type TestDepartmentChannelMutationError = ErrorType<ErrorEnvelope>;
+
+/**
+ * @summary Send a test message to the saved Sushantalk channel (admin only)
+ */
+export const useTestDepartmentChannel = <
+  TError = ErrorType<ErrorEnvelope>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof testDepartmentChannel>>,
+    TError,
+    { deptCd: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof testDepartmentChannel>>,
+  TError,
+  { deptCd: string },
+  TContext
+> => {
+  return useMutation(getTestDepartmentChannelMutationOptions(options));
 };
 
 /**

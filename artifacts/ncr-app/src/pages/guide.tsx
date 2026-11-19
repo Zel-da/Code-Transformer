@@ -538,11 +538,11 @@ export default function GuidePage() {
                     <div className="border border-[#F2F4F6] rounded-xl overflow-hidden">
                       <div className="bg-[#F8F9FA] px-4 py-2.5 flex items-center gap-2 border-b border-[#F2F4F6]">
                         <Webhook className="h-4 w-4 text-[#4E5968]" />
-                        <span className="font-semibold text-[13px] text-[#191F28]">탭 ② 부서 / Webhook 설정</span>
+                        <span className="font-semibold text-[13px] text-[#191F28]">설정 탭 · 귀책부서 수산톡 알림</span>
                       </div>
                       <div className="p-4 space-y-2.5">
-                        <Step number={1} title="부서 목록 확인" description="수산톡 알림을 받는 부서 목록과 Webhook URL을 확인합니다." />
-                        <Step number={2} title="Webhook URL 설정" description="각 부서의 수산톡 Webhook URL을 입력·저장합니다. URL이 없으면 해당 부서 알림이 발송되지 않습니다." highlight />
+                        <Step number={1} title="부서 목록 확인" description="수산톡 알림을 받는 부서 목록과 수산톡 채널명을 확인합니다." />
+                        <Step number={2} title="수산톡 채널명 설정" description="부서별로 수산톡에 표시되는 채널명을 입력하고 저장합니다. 테스트 버튼으로 해당 채널에 메시지를 보낼 수 있습니다." highlight />
                         <Step number={3} title="알림 테스트" description="'테스트 전송' 버튼으로 설정이 올바른지 확인합니다." />
                       </div>
                     </div>
@@ -630,9 +630,9 @@ export default function GuidePage() {
                       <div className="flex items-start gap-3 p-3.5 rounded-xl bg-[#F8F9FA]">
                         <Webhook className="h-4 w-4 text-[#4E5968] flex-shrink-0 mt-0.5" />
                         <div>
-                          <p className="font-semibold text-[13px] text-[#191F28]">부서별 Webhook 설정</p>
+                          <p className="font-semibold text-[13px] text-[#191F28]">부서별 수산톡 채널 설정</p>
                           <p className="text-[13px] text-[#4E5968] mt-0.5">
-                            관리자 패널 → 부서 탭에서 각 부서의 수산톡 Webhook URL을 입력하면 해당 부서 채널로 알림이 전송됩니다.
+                            관리자 → 설정에서 부서별 수산톡 채널명을 저장하면 검토 중·승인 완료·ERP 전송 완료 때 해당 부서 채널로 알림을 보냅니다.
                           </p>
                         </div>
                       </div>
@@ -653,7 +653,7 @@ export default function GuidePage() {
                   <div className="space-y-3 text-[13px] text-[#4E5968]">
                     <div>
                       <p className="font-semibold text-[#191F28]">Q. 수산톡 알림이 오지 않습니다.</p>
-                      <p className="mt-0.5">관리자 패널 → 부서 탭에서 Webhook URL이 올바르게 설정되었는지 확인하세요. URL이 비어 있으면 알림이 발송되지 않습니다.</p>
+                      <p className="mt-0.5">관리자 → 설정에서 수산톡 채널명을 확인하고 테스트 메시지를 보내세요. 채널명이 비어 있는 부서에는 알림을 보내지 않습니다.</p>
                     </div>
                     <div>
                       <p className="font-semibold text-[#191F28]">Q. DM 버튼을 눌렀는데 오류가 납니다.</p>

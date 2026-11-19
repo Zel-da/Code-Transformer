@@ -1173,7 +1173,7 @@ paths:
     patch:
       operationId: updateDepartment
       tags: [items]
-      summary: Update department webhook URL (admin only)
+      summary: Update department Sushantalk channel (admin only)
       security:
         - bearerAuth: []
       parameters:
@@ -1187,7 +1187,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateDepartmentBody"
+              $ref: "#/components/schemas/DepartmentUpdate"
       responses:
         "200":
           description: Updated department
@@ -1197,6 +1197,29 @@ paths:
                 $ref: "#/components/schemas/DepartmentItem"
         "404":
           description: Department not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /master/departments/{deptCd}/test-channel:
+    post:
+      operationId: testDepartmentChannel
+      tags: [items]
+      summary: Send a test message to the saved Sushantalk channel (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: deptCd
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Test message accepted by Sushantalk
+        default:
+          description: Test message could not be sent
           content:
             application/json:
               schema:
@@ -1668,9 +1691,9 @@ components:
           type: string
         isFrequent:
           type: boolean
-        webhookUrl:
+        sushantalkChannelName:
           type: ["string", "null"]
-          description: "수산톡 부서 채널 Webhook URL"
+          description: "수산톡 API에서 사용할 부서 채널명"
       required:
         - deptCd
         - deptName
@@ -2496,12 +2519,14 @@ components:
         - role
         - isActive
 
-    UpdateDepartmentBody:
+    DepartmentUpdate:
       type: object
+      required: [sushantalkChannelName]
       properties:
-        webhookUrl:
+        sushantalkChannelName:
           type: ["string", "null"]
-          description: "수산톡 부서 채널 Webhook URL"
+          maxLength: 200
+          description: "수산톡 부서 채널명. null이면 연동 해제."
 
     ReportComment:
       type: object

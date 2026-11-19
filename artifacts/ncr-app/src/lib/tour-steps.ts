@@ -138,7 +138,7 @@ export const TOUR_ALL: TourStep[] = [
     target: "[data-tour='manage-tabs']",
     route: "/manage",
     title: "🛠 관리자 패널 탭",
-    content: "사용자 관리, 부서 Webhook 설정, RPA 동기화, 보고서 관리, 시뮬레이터 탭으로 구성되어 있습니다.",
+    content: "사용자 관리, 부서 수산톡 알림 설정, RPA 동기화, 보고서 관리, 시뮬레이터 탭으로 구성되어 있습니다.",
     position: "bottom",
   },
   {
@@ -153,8 +153,8 @@ export const TOUR_ALL: TourStep[] = [
     id: "manage-dept",
     target: "[data-tour='manage-dept']",
     route: "/manage",
-    title: "🔔 부서 Webhook 설정",
-    content: "각 부서의 수산톡 Webhook URL을 입력하면 해당 부서로 자동 알림이 발송됩니다. URL이 없으면 알림이 가지 않습니다.",
+    title: "🔔 부서 수산톡 알림 설정",
+    content: "부서별 수산톡 채널명을 저장하세요. 검토 중·승인 완료·ERP 전송 완료 때 해당 부서 채널로 알림이 발송됩니다.",
     position: "bottom",
   },
 ];
