@@ -51,8 +51,9 @@ const FACTORY_TO_PLANT_CD: Record<string, string> = {
   화성: "SH00",
 };
 
-const ERP_API_BASE =
-  ((import.meta.env.VITE_ERP_API_BASE as string | undefined) ?? "").replace(/\/+$/, "");
+// Vite BASE_URL 기반 — Replit 서브패스 배포에서도 올바른 /api 경로 생성.
+// (옛 VITE_ERP_API_BASE env 방식은 서브패스 환경에서 /api/... → 404)
+const API_BASE = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/api`;
 
 function parseHogi(raw?: string): number | null {
   if (!raw) return null;
@@ -292,7 +293,13 @@ export default function SubmitReport() {
       if (product) params.set("product", product);
       if (itemGroup) params.set("itemGroup", itemGroup);
       if (hogi != null) params.set("hogi", String(hogi));
-      const res = await fetch(`${ERP_API_BASE}/api/erp/input-data?${params}`);
+      const token = localStorage.getItem("ncr_auth_token");
+      const res = await fetch(`${API_BASE}/erp/input-data?${params}`, {
+        credentials: "include",
+        cache: "no-store",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: ErpLookup = await res.json();
       setErpSearchResult(data);
     } catch {
