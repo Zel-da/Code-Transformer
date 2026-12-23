@@ -1,7 +1,7 @@
 import { useParams, useLocation } from "wouter";
 import { CommentThread } from "@/components/comment-thread";
 import { AuditTimeline } from "@/components/audit-timeline";
-import { useForm } from "react-hook-form";
+import { useForm, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useEffect, useState, useRef } from "react";
@@ -600,6 +600,13 @@ export default function QcPage() {
     }
   };
 
+  // 검사에 걸린 항목이 화면 밖에 있어도 저장이 안 되는 이유를 알 수 있게 한다
+  const onInvalid = (errors: FieldErrors<FormValues>) => {
+    const messages = Object.entries(errors).map(([name, error]) =>
+      ["itemCode", "processName", "description"].includes(name) ? error?.message : `${name} 값을 확인해주세요`);
+    toast({ title: "저장할 수 없습니다", description: messages.join(", "), variant: "destructive" });
+  };
+
   if (isLoading) {
     return (
       <Layout>
@@ -871,7 +878,7 @@ export default function QcPage() {
         </div>
 
         <Form {...form}>
-          <form id="qc-form-main" onSubmit={form.handleSubmit(onSubmit)}>
+          <form id="qc-form-main" onSubmit={form.handleSubmit(onSubmit, onInvalid)}>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
 
             {/* ══ 왼쪽 카드: 접수 기본 정보 + 부적합 내용 ══ */}

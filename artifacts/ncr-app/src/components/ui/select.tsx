@@ -6,7 +6,16 @@ import { Check, ChevronDown, ChevronUp } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
-const Select = SelectPrimitive.Root
+// Radix는 선택지가 준비되기 전에 값이 채워지면 onValueChange("")를 호출해 저장된 값을 지운다.
+// 선택지의 value는 ""일 수 없으므로, 빈 값은 사용자의 선택이 아니다.
+const Select = ({ onValueChange, ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) => (
+  <SelectPrimitive.Root
+    {...props}
+    onValueChange={(value) => {
+      if (value !== "") onValueChange?.(value)
+    }}
+  />
+)
 
 const SelectGroup = SelectPrimitive.Group
 
