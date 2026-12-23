@@ -158,6 +158,10 @@ export const ListReportsResponse = zod.object({
           "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
         ),
       deptCd: zod.string().nullish(),
+      additionalDeptCds: zod
+        .array(zod.string())
+        .nullish()
+        .describe("대표 귀책부서(deptCd) 외에 추가로 선택한 귀책부서 코드"),
       ncrGbnCd: zod.string().nullish(),
       vendorCd: zod
         .string()
@@ -388,6 +392,10 @@ export const ListPendingReportsResponseItem = zod.object({
       "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
     ),
   deptCd: zod.string().nullish(),
+  additionalDeptCds: zod
+    .array(zod.string())
+    .nullish()
+    .describe("대표 귀책부서(deptCd) 외에 추가로 선택한 귀책부서 코드"),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
     .string()
@@ -667,6 +675,10 @@ export const UpdateReportResponse = zod.object({
       "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
     ),
   deptCd: zod.string().nullish(),
+  additionalDeptCds: zod
+    .array(zod.string())
+    .nullish()
+    .describe("대표 귀책부서(deptCd) 외에 추가로 선택한 귀책부서 코드"),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
     .string()
@@ -810,6 +822,10 @@ export const GetReportResponse = zod.object({
       "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
     ),
   deptCd: zod.string().nullish(),
+  additionalDeptCds: zod
+    .array(zod.string())
+    .nullish()
+    .describe("대표 귀책부서(deptCd) 외에 추가로 선택한 귀책부서 코드"),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
     .string()
@@ -961,6 +977,10 @@ export const UpdateReportSyncStatusResponse = zod.object({
       "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
     ),
   deptCd: zod.string().nullish(),
+  additionalDeptCds: zod
+    .array(zod.string())
+    .nullish()
+    .describe("대표 귀책부서(deptCd) 외에 추가로 선택한 귀책부서 코드"),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
     .string()
@@ -1100,6 +1120,10 @@ export const UpdateReportQcBody = zod.object({
       "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
     ),
   deptCd: zod.string().nullish().describe("귀책부서 코드 (원본 수정)"),
+  additionalDeptCds: zod
+    .array(zod.string())
+    .nullish()
+    .describe("추가 귀책부서 코드 (deptCd는 대표 부서)"),
   issuingTeam: zod.string().nullish().describe("귀책부서명 (원본 수정)"),
   ncrGbnCd: zod.string().nullish().describe("NCR 구분코드 (원본 수정)"),
   vendorCd: zod.string().nullish().describe("거래처 코드 (원본 수정)"),
@@ -1171,6 +1195,10 @@ export const UpdateReportQcResponse = zod.object({
       "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
     ),
   deptCd: zod.string().nullish(),
+  additionalDeptCds: zod
+    .array(zod.string())
+    .nullish()
+    .describe("대표 귀책부서(deptCd) 외에 추가로 선택한 귀책부서 코드"),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
     .string()
@@ -1329,6 +1357,10 @@ export const UpdateReportStatusResponse = zod.object({
       "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
     ),
   deptCd: zod.string().nullish(),
+  additionalDeptCds: zod
+    .array(zod.string())
+    .nullish()
+    .describe("대표 귀책부서(deptCd) 외에 추가로 선택한 귀책부서 코드"),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
     .string()
@@ -1487,6 +1519,10 @@ export const SubmitQcActionResponse = zod.object({
       "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
     ),
   deptCd: zod.string().nullish(),
+  additionalDeptCds: zod
+    .array(zod.string())
+    .nullish()
+    .describe("대표 귀책부서(deptCd) 외에 추가로 선택한 귀책부서 코드"),
   ncrGbnCd: zod.string().nullish(),
   vendorCd: zod
     .string()
@@ -1726,6 +1762,10 @@ export const TriggerRpaResponse = zod.object({
           "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작.",
         ),
       deptCd: zod.string().nullish(),
+      additionalDeptCds: zod
+        .array(zod.string())
+        .nullish()
+        .describe("대표 귀책부서(deptCd) 외에 추가로 선택한 귀책부서 코드"),
       ncrGbnCd: zod.string().nullish(),
       vendorCd: zod
         .string()

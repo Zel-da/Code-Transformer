@@ -11,7 +11,7 @@ import {
   type MessageAction,
 } from "./sushantalk.js";
 import { logger as rootLogger } from "./logger.js";
-import { resolveDepartmentNotice } from "./departmentNotification.js";
+import { resolveDepartmentNotices } from "./departmentNotification.js";
 import { getWebhookSigningKey } from "./webhookKey.js";
 
 type QcStatus = "OPEN" | "IN_REVIEW" | "PENDING_COLLAB" | "RESOLVED" | "APPROVED" | "ERP_SYNCED";
@@ -322,14 +322,15 @@ export async function notifyStatusTransition(opts: {
 
     // ── 3. 귀책부서 라우팅 ──────────────────────────────────
     if (report.deptCd && (to === "IN_REVIEW" || to === "APPROVED" || to === "ERP_SYNCED")) {
-      const notice = await resolveDepartmentNotice(report);
       const isTo = to !== "APPROVED";
-      if (notice.kind === "channel") accChannel(notice.channelName, isTo);
-      if (notice.kind === "dm") {
-        if (!usePat || !notice.emails.length) {
-          log.warn({ deptCd: report.deptCd, scope: notice.scope }, "Department DM skipped: no API configuration or eligible recipients");
-        } else {
-          (isTo ? dmTo : dmCc).push(...notice.emails.map((toEmail) => ({ toEmail })));
+      for (const { deptCd, notice } of await resolveDepartmentNotices(report)) {
+        if (notice.kind === "channel") accChannel(notice.channelName, isTo);
+        if (notice.kind === "dm") {
+          if (!usePat || !notice.emails.length) {
+            log.warn({ deptCd, scope: notice.scope }, "Department DM skipped: no API configuration or eligible recipients");
+          } else {
+            (isTo ? dmTo : dmCc).push(...notice.emails.map((toEmail) => ({ toEmail })));
+          }
         }
       }
     }
@@ -415,14 +416,18 @@ export async function notifySlaLocked(report: NonConformityReport): Promise<void
     );
 
     // 2. 귀책부서 알림
-    const notice = await resolveDepartmentNotice(report);
-    if (notice.kind === "channel") {
-      dispatches.push(sendChannelNotice({ channelName: notice.channelName, content: msg, botName: BOT_NAME })
+    const notices = await resolveDepartmentNotices(report);
+    const channelNames = new Set<string>();
+    for (const { deptCd, notice } of notices) {
+      if (notice.kind === "channel") channelNames.add(notice.channelName);
+      if (notice.kind === "dm" && (!usePat || !notice.emails.length)) {
+        log.warn({ deptCd, scope: notice.scope }, "SLA department DM skipped: no API configuration or eligible recipients");
+      }
+    }
+    for (const channelName of channelNames) {
+      dispatches.push(sendChannelNotice({ channelName, content: msg, botName: BOT_NAME })
         .then((sent) => { if (!sent) log.warn("SLA department notice skipped: Sushantalk API not configured"); })
         .catch((err) => log.warn({ err }, "SLA department channel notice failed")));
-    }
-    if (notice.kind === "dm" && (!usePat || !notice.emails.length)) {
-      log.warn({ deptCd: report.deptCd, scope: notice.scope }, "SLA department DM skipped: no API configuration or eligible recipients");
     }
 
     // 3. PAT 설정 시 — reviewer/approver/admin 개인 DM
@@ -446,7 +451,9 @@ export async function notifySlaLocked(report: NonConformityReport): Promise<void
         )
         .map((u) => ({ toEmail: u.email! }));
 
-      if (notice.kind === "dm") dmRecipients.push(...notice.emails.map((toEmail) => ({ toEmail })));
+      for (const { notice } of notices) {
+        if (notice.kind === "dm") dmRecipients.push(...notice.emails.map((toEmail) => ({ toEmail })));
+      }
       dispatches.push(...sendDmBatches({ recipients: uniqueDmRecipients(dmRecipients), content: msg,
         botName: BOT_NAME, roomName: ROOM_NAME }, log));
     }

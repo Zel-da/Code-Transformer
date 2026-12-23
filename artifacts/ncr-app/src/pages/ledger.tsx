@@ -4,6 +4,7 @@ import { Layout } from "@/components/layout";
 import { CommentThread } from "@/components/comment-thread";
 import {
   useListReports,
+  useListDepartments,
   getListReportsQueryKey,
   useGetReport,
   useUpdateReportSyncStatus,
@@ -106,6 +107,7 @@ const TRANSITION_LABELS: Partial<Record<QcStatus, string>> = {
 };
 
 function ReportDetail({ reportId, onClose }: { reportId: number; onClose: () => void }) {
+  const { data: departments = [] } = useListDepartments();
   const { data: report, isLoading } = useGetReport(reportId);
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -281,6 +283,10 @@ function ReportDetail({ reportId, onClose }: { reportId: number; onClose: () => 
       <DetailRow label="등록자" value={report.registrantName} />
       <DetailRow label="공장" value={report.factory} />
       <DetailRow label="발행팀" value={report.issuingTeam} />
+      {report.deptCd && (
+        <DetailRow label="귀책부서" value={[report.deptCd, ...(report.additionalDeptCds ?? [])]
+          .map((code) => departments.find((d) => d.deptCd === code)?.deptName ?? code).join(", ")} />
+      )}
       <DetailRow label="부적합 구분" value={report.ncrType} />
       {report.actionDirection && (
         <DetailRow label="조치 방향" value={

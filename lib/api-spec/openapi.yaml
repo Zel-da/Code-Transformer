@@ -1765,6 +1765,10 @@ components:
           description: "산하 조직 전체를 선택했을 때 보고서별 상위 발송 조직 코드. null이면 귀책부서에서 시작."
         deptCd:
           type: ["string", "null"]
+        additionalDeptCds:
+          type: ["array", "null"]
+          items: { type: string }
+          description: "대표 귀책부서(deptCd) 외에 추가로 선택한 귀책부서 코드"
         ncrGbnCd:
           type: ["string", "null"]
         vendorCd:
@@ -2186,6 +2190,10 @@ components:
         deptCd:
           type: ["string", "null"]
           description: "귀책부서 코드 (원본 수정)"
+        additionalDeptCds:
+          type: ["array", "null"]
+          items: { type: string }
+          description: "추가 귀책부서 코드 (deptCd는 대표 부서)"
         issuingTeam:
           type: ["string", "null"]
           description: "귀책부서명 (원본 수정)"

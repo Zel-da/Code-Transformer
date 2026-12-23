@@ -102,7 +102,7 @@ const formSchema = z.object({
   shipmentUnit: z.string().nullable().optional(),
   description: z.string().min(1, "부적합 현상을 입력해주세요"),
   actionDirection: z.enum(ACTION_DIRECTIONS).nullable().optional(),
-  deptCd: z.string().nullable().optional(),
+  deptCds: z.array(z.string()).default([]),
   departmentNotificationScope: z.enum(["contacts", "department", "subtree"]).nullish(),
   departmentNotificationRootCd: z.string().nullish(),
   issuingTeam: z.string().nullable().optional(),
@@ -129,6 +129,10 @@ const formSchema = z.object({
 });
 
 type FormValues = z.infer<typeof formSchema>;
+
+// 첫 번째가 대표 부서(deptCd), 나머지가 추가 귀책부서
+const reportDeptCds = (r?: { deptCd?: string | null; additionalDeptCds?: string[] | null }) =>
+  r?.deptCd ? [r.deptCd, ...(r.additionalDeptCds ?? [])] : [];
 
 function GroupDivider({ title }: { title: string }) {
   return (
@@ -301,7 +305,7 @@ export default function QcPage() {
   };
 
   const handleTransition = async (to: QcStatus) => {
-    if ((form.getValues("deptCd") ?? null) !== (report?.deptCd ?? null) ||
+    if (form.getValues("deptCds").join() !== reportDeptCds(report).join() ||
         (form.getValues("departmentNotificationScope") ?? null) !== (report?.departmentNotificationScope ?? null) ||
         (form.getValues("departmentNotificationRootCd") ?? null) !== (report?.departmentNotificationRootCd ?? null)) {
       toast({ title: "귀책부서와 알림 범위 변경을 먼저 저장해주세요.", variant: "destructive" });
@@ -356,7 +360,7 @@ export default function QcPage() {
       shipmentUnit: null,
       description: "",
       actionDirection: null,
-      deptCd: null,
+      deptCds: [],
       departmentNotificationScope: null,
       departmentNotificationRootCd: null,
       issuingTeam: null,
@@ -422,7 +426,7 @@ export default function QcPage() {
         shipmentUnit: report.shipmentUnit ?? null,
         description: report.description ?? "",
         actionDirection: (report.actionDirection as (typeof ACTION_DIRECTIONS)[number]) ?? null,
-        deptCd: report.deptCd ?? null,
+        deptCds: reportDeptCds(report),
         departmentNotificationScope: report.departmentNotificationScope ?? null,
         departmentNotificationRootCd: report.departmentNotificationRootCd ?? null,
         issuingTeam: report.issuingTeam ?? null,
@@ -530,7 +534,8 @@ export default function QcPage() {
       return;
     }
     try {
-      const selectedDept = departments.find((d) => d.deptCd === values.deptCd);
+      const [deptCd = null, ...additionalDeptCds] = values.deptCds;
+      const selectedDept = departments.find((d) => d.deptCd === deptCd);
       await updateQc.mutateAsync({
         id,
         data: {
@@ -548,9 +553,10 @@ export default function QcPage() {
           shipmentUnit: values.shipmentUnit || null,
           description: values.description,
           actionDirection: values.actionDirection || null,
-          deptCd: values.deptCd || null,
-          departmentNotificationScope: values.deptCd ? values.departmentNotificationScope ?? null : null,
-          departmentNotificationRootCd: values.deptCd && values.departmentNotificationScope === "subtree"
+          deptCd,
+          additionalDeptCds,
+          departmentNotificationScope: deptCd ? values.departmentNotificationScope ?? null : null,
+          departmentNotificationRootCd: deptCd && !additionalDeptCds.length && values.departmentNotificationScope === "subtree"
             ? values.departmentNotificationRootCd ?? null : null,
           issuingTeam: selectedDept?.deptName ?? values.issuingTeam ?? null,
           flawTypeCd: values.flawTypeCd || null,
@@ -793,7 +799,11 @@ export default function QcPage() {
             return result;
           })()}
           onApply={() => {
-            if (draftPreviewPayload) form.reset(draftPreviewPayload.values);
+            if (draftPreviewPayload) {
+                // 귀책부서를 하나만 고르던 때의 임시저장도 복원한다
+                const saved = draftPreviewPayload.values as FormValues & { deptCd?: string | null };
+                form.reset({ ...saved, deptCds: saved.deptCds ?? (saved.deptCd ? [saved.deptCd] : []) });
+              }
             clearDraft();
             setDraftBannerData(null);
             setDraftPreviewOpen(false);
@@ -1277,48 +1287,65 @@ export default function QcPage() {
                 </div>
               </FieldRow>
 
-              {/* 귀책부서 */}
+              {/* 귀책부서 (여러 팀 선택 가능) */}
               <FormField
                 control={form.control}
-                name="deptCd"
-                render={({ field }) => (
-                  <FieldRow label="귀책부서" optional>
-                    <FormItem>
-                      <Select
-                        onValueChange={(val) => {
-                          const next = val === "__none__" ? null : val;
-                          if (next !== field.value) {
-                            form.setValue("departmentNotificationScope", null, { shouldDirty: true });
-                            form.setValue("departmentNotificationRootCd", null, { shouldDirty: true });
-                          }
-                          field.onChange(next);
-                        }}
-                        value={field.value ?? "__none__"}
-                      >
-                        <SelectTrigger className="h-11 rounded-xl bg-[#F8F9FA] border-0 text-[14px] text-[#191F28] focus:ring-0">
-                          <SelectValue placeholder="부서 선택 (선택 안 함)" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-xl max-h-60">
-                          <SelectItem value="__none__">선택 안 함</SelectItem>
-                          {departments.map((dept) => (
-                            <SelectItem key={dept.deptCd} value={dept.deptCd}>
-                              <span className={dept.isFrequent ? "font-semibold" : ""}>{dept.deptName}</span>
-                              {dept.isFrequent && (
-                                <span className="ml-1.5 text-[10px] text-gray-500 bg-gray-100 rounded px-1">자주사용</span>
-                              )}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </FormItem>
-                  </FieldRow>
-                )}
+                name="deptCds"
+                render={({ field }) => {
+                  const change = (next: string[]) => {
+                    form.setValue("departmentNotificationRootCd", null, { shouldDirty: true });
+                    if (next[0] !== field.value[0]) form.setValue("departmentNotificationScope", null, { shouldDirty: true });
+                    field.onChange(next);
+                  };
+                  return (
+                    <FieldRow label="귀책부서" optional>
+                      <FormItem>
+                        {field.value.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {field.value.map((code, index) => {
+                              const name = departments.find((d) => d.deptCd === code)?.deptName ?? code;
+                              return (
+                                <span key={code} className="inline-flex items-center gap-1.5 rounded-xl border-2 border-[#1A1A1A] pl-3 pr-1 text-[13px] font-semibold text-[#191F28]">
+                                  {name}
+                                  {index === 0 && field.value.length > 1 && <span className="text-[10px] text-[#8B95A1]">대표</span>}
+                                  <button type="button" aria-label={`${name} 제외`} className="h-9 w-8 flex items-center justify-center text-[#8B95A1]"
+                                    onClick={() => change(field.value.filter((c) => c !== code))}>
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <Select value="__add__" onValueChange={(val) => { if (val !== "__add__") change([...field.value, val]); }}>
+                          <SelectTrigger aria-label="귀책부서 추가" className="h-11 rounded-xl bg-[#F8F9FA] border-0 text-[14px] text-[#191F28] focus:ring-0">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent className="rounded-xl max-h-60">
+                            <SelectItem value="__add__">{field.value.length ? "+ 부서 더 추가" : "부서 선택 (여러 팀 가능)"}</SelectItem>
+                            {departments.filter((dept) => !field.value.includes(dept.deptCd)).map((dept) => (
+                              <SelectItem key={dept.deptCd} value={dept.deptCd}>
+                                <span className={dept.isFrequent ? "font-semibold" : ""}>{dept.deptName}</span>
+                                {dept.isFrequent && (
+                                  <span className="ml-1.5 text-[10px] text-gray-500 bg-gray-100 rounded px-1">자주사용</span>
+                                )}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {field.value.length > 1 && (
+                          <p className="text-xs text-muted-foreground">알림은 선택한 모든 팀에 보냅니다. ERP에는 대표 부서가 전달됩니다.</p>
+                        )}
+                      </FormItem>
+                    </FieldRow>
+                  );
+                }}
               />
 
-              {form.watch("deptCd") && (
+              {form.watch("deptCds").length > 0 && (
                 <FormField control={form.control} name="departmentNotificationScope" render={({ field }) => {
-                  const dept = departments.find((item) => item.deptCd === form.getValues("deptCd"));
-                  const defaultLabel = dept?.notificationScope
+                  const dept = departments.find((item) => item.deptCd === form.getValues("deptCds")[0]);
+                  const defaultLabel = form.getValues("deptCds").length > 1 ? "각 부서 설정" : dept?.notificationScope
                     ? DEPARTMENT_DM_LABELS[dept.notificationScope]
                     : dept?.sushantalkChannelName ? "기존 채널 알림" : "설정 안 됨";
                   return (
@@ -1346,10 +1373,10 @@ export default function QcPage() {
                   );
                 }} />
               )}
-              {form.watch("deptCd") && form.watch("departmentNotificationScope") === "subtree" && (
+              {form.watch("deptCds").length === 1 && form.watch("departmentNotificationScope") === "subtree" && (
                 <FormField control={form.control} name="departmentNotificationRootCd" render={({ field }) => {
                   const byCode = new Map(departments.map((dept) => [dept.deptCd, dept]));
-                  const deptCd = form.getValues("deptCd")!;
+                  const deptCd = form.getValues("deptCds")[0]!;
                   const visited = new Set([deptCd]);
                   const ancestors: typeof departments = [];
                   let parentCd = byCode.get(deptCd)?.parentDeptCd;

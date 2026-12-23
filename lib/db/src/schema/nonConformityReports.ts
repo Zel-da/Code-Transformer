@@ -166,6 +166,8 @@ export const nonConformityReportsTable = pgTable("non_conformity_reports", {
   processCd: text("process_cd"),
   flawTypeCd: text("flaw_type_cd"),
   deptCd: text("dept_cd"),
+  // 귀책부서가 여러 팀일 때 대표(dept_cd) 외의 팀. 대표 부서는 ERP 전송에 쓰인다.
+  additionalDeptCds: text("additional_dept_cds").array(),
   ncrGbnCd: text("ncr_gbn_cd"),
   departmentNotificationScope: text("department_notification_scope").$type<DepartmentNotificationScope>(),
   departmentNotificationRootCd: text("department_notification_root_cd"),

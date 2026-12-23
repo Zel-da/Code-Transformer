@@ -174,7 +174,7 @@ export default function ReportDetailScreen() {
         {report.deptCd && (
           <>
             <View style={[s.divider, { opacity: 0.5 }]} />
-            <Row label="귀책부서 코드" value={report.deptCd} colors={colors} />
+            <Row label="귀책부서 코드" value={[report.deptCd, ...(report.additionalDeptCds ?? [])].join(", ")} colors={colors} />
           </>
         )}
       </View>

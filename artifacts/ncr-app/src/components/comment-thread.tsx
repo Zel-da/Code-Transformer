@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState } from "react";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
 import {
@@ -12,7 +12,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/auth";
-import { MessageSquare, Send, Pencil, Trash2, X, AtSign, RefreshCw, Check } from "lucide-react";
+import { MessageSquare, Send, Pencil, Trash2, X, Search, RefreshCw, Check } from "lucide-react";
 
 interface Props {
   reportId: number;
@@ -68,9 +68,8 @@ export function CommentThread({ reportId }: Props) {
   // new comment state
   const [body, setBody] = useState("");
   const [taggedIds, setTaggedIds] = useState<number[]>([]);
-  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
-  const [mentionAnchor, setMentionAnchor] = useState(0);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [userSearch, setUserSearch] = useState("");
+  const [userListOpen, setUserListOpen] = useState(false);
 
   // edit state
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -79,45 +78,13 @@ export function CommentThread({ reportId }: Props) {
   // delete confirm
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
-  const filteredMentionUsers = mentionQuery !== null
-    ? allUsers.filter(
-        (u) =>
-          u.isActive &&
-          (u.displayName.includes(mentionQuery) || u.username.includes(mentionQuery)) &&
-          !taggedIds.includes(u.id)
-      ).slice(0, 6)
-    : [];
+  const keyword = userSearch.trim().toLowerCase();
+  const searchedUsers = allUsers.filter(
+    (u) => u.isActive && `${u.displayName} ${u.username}`.toLowerCase().includes(keyword),
+  );
 
-  const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const val = e.target.value;
-    setBody(val);
-
-    const cursor = e.target.selectionStart ?? val.length;
-    const beforeCursor = val.slice(0, cursor);
-    const atIdx = beforeCursor.lastIndexOf("@");
-    if (atIdx !== -1 && (atIdx === 0 || /\s/.test(beforeCursor[atIdx - 1]))) {
-      const query = beforeCursor.slice(atIdx + 1);
-      if (!query.includes(" ")) {
-        setMentionQuery(query);
-        setMentionAnchor(atIdx);
-        return;
-      }
-    }
-    setMentionQuery(null);
-  };
-
-  const selectMention = (uid: number, displayName: string) => {
-    const before = body.slice(0, mentionAnchor);
-    const after = body.slice(mentionAnchor + 1 + (mentionQuery?.length ?? 0));
-    const newBody = `${before}@${displayName} ${after}`;
-    setBody(newBody);
-    setTaggedIds((prev) => (prev.includes(uid) ? prev : [...prev, uid]));
-    setMentionQuery(null);
-    textareaRef.current?.focus();
-  };
-
-  const removeTag = (uid: number) => {
-    setTaggedIds((prev) => prev.filter((id) => id !== uid));
+  const toggleTag = (uid: number) => {
+    setTaggedIds((prev) => (prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]));
   };
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: getListReportCommentsQueryKey(reportId) });
@@ -129,7 +96,7 @@ export function CommentThread({ reportId }: Props) {
       await createComment.mutateAsync({ id: reportId, data: { body: trimmed, taggedUserIds: taggedIds } });
       setBody("");
       setTaggedIds([]);
-      setMentionQuery(null);
+      setUserSearch("");
       await invalidate();
     } catch {
       toast({ title: "오류", description: "의견 등록에 실패했습니다.", variant: "destructive" });
@@ -177,7 +144,7 @@ export function CommentThread({ reportId }: Props) {
             {comments.length}
           </span>
         )}
-        <span className="ml-auto text-[11px] text-[#BEC5CC]">@이름 으로 담당자 태그 가능</span>
+        <span className="ml-auto text-[11px] text-[#BEC5CC]">검색해서 담당자 태그</span>
       </div>
 
       {/* Comment list */}
@@ -324,7 +291,8 @@ export function CommentThread({ reportId }: Props) {
                         @{name}
                         <button
                           type="button"
-                          onClick={() => removeTag(uid)}
+                          onClick={() => toggleTag(uid)}
+                          aria-label={`${name} 태그 빼기`}
                           className="h-3.5 w-3.5 flex items-center justify-center rounded-full hover:bg-purple-200 transition-colors"
                         >
                           <X className="h-2 w-2" />
@@ -335,16 +303,63 @@ export function CommentThread({ reportId }: Props) {
                 </div>
               )}
 
+              {/* 담당자 검색: 카드에 잘리지 않도록 목록을 겹치지 않고 펼친다 */}
+              <div
+                className="mb-2"
+                onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setUserListOpen(false); }}
+                onKeyDown={(e) => { if (e.key === "Escape") setUserListOpen(false); }}
+              >
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8B95A1]" />
+                  <input
+                    type="text"
+                    aria-label="담당자 검색"
+                    value={userSearch}
+                    onChange={(e) => { setUserSearch(e.target.value); setUserListOpen(true); }}
+                    onFocus={() => setUserListOpen(true)}
+                    onClick={() => setUserListOpen(true)}
+                    placeholder="담당자 검색 (이름 또는 아이디)"
+                    className="w-full h-10 rounded-xl bg-white border border-[#E5E8EB] pl-9 pr-3 text-[13px] text-[#191F28] outline-none focus:ring-2 focus:ring-[#1A1A1A]/10"
+                  />
+                </div>
+                {userListOpen && (
+                  <div
+                    tabIndex={-1}
+                    className="mt-1 max-h-52 overflow-y-scroll overscroll-contain rounded-xl border border-[#E5E8EB] bg-white [&::-webkit-scrollbar]:w-2.5 [&::-webkit-scrollbar-track]:bg-[#F2F4F6] [&::-webkit-scrollbar-thumb]:bg-[#B0B8C1]"
+                  >
+                    {searchedUsers.map((u) => {
+                      const checked = taggedIds.includes(u.id);
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          aria-pressed={checked}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => toggleTag(u.id)}
+                          className={`w-full text-left px-3 py-2 border-b border-[#F2F4F6] last:border-0 flex items-center gap-2 ${checked ? "bg-purple-50" : "hover:bg-[#F8F9FA]"}`}
+                        >
+                          <span className="text-[12px] font-semibold text-[#191F28] truncate">{u.displayName}</span>
+                          <span className="text-[10px] text-[#8B95A1] truncate">{u.username}</span>
+                          <span className="ml-auto text-[10px] text-[#BEC5CC] shrink-0">{u.role}</span>
+                          <Check className={`h-3.5 w-3.5 shrink-0 text-purple-700 ${checked ? "" : "invisible"}`} />
+                        </button>
+                      );
+                    })}
+                    {searchedUsers.length === 0 && (
+                      <p className="px-3 py-4 text-center text-[12px] text-[#8B95A1]">검색 결과가 없습니다</p>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div className="relative">
                 <textarea
-                  ref={textareaRef}
                   className="w-full rounded-xl bg-white border border-[#E5E8EB] px-3.5 py-3 text-[13px] text-[#191F28] outline-none focus:ring-2 focus:ring-[#1A1A1A]/10 focus:border-transparent resize-none pr-12"
                   rows={3}
-                  placeholder="의견을 작성하세요. @이름으로 담당자를 태그할 수 있습니다."
+                  placeholder="의견을 작성하세요."
                   value={body}
-                  onChange={handleTextareaChange}
+                  onChange={(e) => setBody(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Escape") setMentionQuery(null);
                     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                       e.preventDefault();
                       handleSubmit();
@@ -359,33 +374,6 @@ export function CommentThread({ reportId }: Props) {
                 >
                   {createComment.isPending ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                 </button>
-
-                {/* @mention dropdown */}
-                {mentionQuery !== null && filteredMentionUsers.length > 0 && (
-                  <div className="absolute left-0 right-0 bottom-full mb-1 z-20 bg-white border border-[#E5E8EB] rounded-xl shadow-lg overflow-hidden">
-                    <div className="px-3 py-2 border-b border-[#F2F4F6] flex items-center gap-1.5">
-                      <AtSign className="h-3 w-3 text-[#8B95A1]" />
-                      <span className="text-[11px] text-[#8B95A1]">담당자 태그</span>
-                    </div>
-                    {filteredMentionUsers.map((u) => (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onMouseDown={(e) => { e.preventDefault(); selectMention(u.id, u.displayName); }}
-                        className="w-full text-left px-3 py-2.5 hover:bg-[#F8F9FA] border-b border-[#F2F4F6] last:border-0 flex items-center gap-2"
-                      >
-                        <div className="h-6 w-6 rounded-full bg-[#E5E8EB] flex items-center justify-center shrink-0">
-                          <span className="text-[10px] font-bold text-[#4E5968]">{u.displayName.slice(0, 1)}</span>
-                        </div>
-                        <div className="min-w-0">
-                          <span className="text-[12px] font-semibold text-[#191F28]">{u.displayName}</span>
-                          <span className="text-[10px] text-[#8B95A1] ml-1.5">{u.username}</span>
-                        </div>
-                        <span className="ml-auto text-[10px] text-[#BEC5CC] shrink-0">{u.role}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
               <p className="mt-1.5 text-[11px] text-[#BEC5CC]">Ctrl+Enter로 빠르게 등록</p>
             </div>

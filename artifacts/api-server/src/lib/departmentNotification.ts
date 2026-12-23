@@ -64,3 +64,11 @@ export async function resolveDepartmentNotice(report: Pick<NonConformityReport, 
     ));
   return { kind: "dm", scope, emails: eligibleDepartmentEmails(users) };
 }
+
+/** 귀책부서가 여러 팀이면 팀마다 알림 대상을 구한다. */
+export function resolveDepartmentNotices(report: Parameters<typeof resolveDepartmentNotice>[0] & { additionalDeptCds?: string[] | null }) {
+  const codes = [...new Set([report.deptCd, ...(report.additionalDeptCds ?? [])].filter((code): code is string => !!code))];
+  return Promise.all(codes.map(async (deptCd) => ({
+    deptCd, notice: await resolveDepartmentNotice({ ...report, deptCd }),
+  })));
+}

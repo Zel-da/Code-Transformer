@@ -216,6 +216,11 @@ export interface Report {
   departmentNotificationRootCd?: string | null;
   /** @nullable */
   deptCd?: string | null;
+  /**
+   * 대표 귀책부서(deptCd) 외에 추가로 선택한 귀책부서 코드
+   * @nullable
+   */
+  additionalDeptCds?: string[] | null;
   /** @nullable */
   ncrGbnCd?: string | null;
   /**
@@ -769,6 +774,11 @@ export interface QcAnalysisBody {
    * @nullable
    */
   deptCd?: string | null;
+  /**
+   * 추가 귀책부서 코드 (deptCd는 대표 부서)
+   * @nullable
+   */
+  additionalDeptCds?: string[] | null;
   /**
    * 귀책부서명 (원본 수정)
    * @nullable

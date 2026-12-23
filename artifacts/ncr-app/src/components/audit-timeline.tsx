@@ -42,6 +42,7 @@ const FIELD_LABELS: Record<string, string> = {
   qcCorrectiveResult:  "시정 결과",
   deptCd:              "부서",
   issuingTeam:         "발행 팀",
+  additionalDeptCds:   "추가 귀책부서",
   ncrGbnCd:            "NCR 구분",
   partCode:            "부품코드",
   vendorCd:            "거래처 코드",

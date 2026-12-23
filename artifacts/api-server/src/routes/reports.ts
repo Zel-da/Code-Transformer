@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
-import { eq, ne, sql, and, gte, lte, count, lt, or, ilike, desc } from "drizzle-orm";
+import { eq, ne, sql, and, inArray, gte, lte, count, lt, or, ilike, desc } from "drizzle-orm";
 import * as XLSX from "xlsx";
-import { db, nonConformityReportsTable, auditLogsTable, usersTable } from "@workspace/db";
+import { db, nonConformityReportsTable, auditLogsTable, usersTable, departmentsTable } from "@workspace/db";
 import { erpReadyItemCodeCondition, findApprovalItemCodeProblem } from "../lib/itemCodeGuard.js";
 import {
   ListReportsQueryParams,
@@ -411,8 +411,7 @@ router.get("/reports/summary", requireAuth, async (req, res): Promise<void> => {
     })
       .from(nonConformityReportsTable).where(where)
       .groupBy(nonConformityReportsTable.deptCd, nonConformityReportsTable.issuingTeam)
-      .orderBy(sql`count(*) DESC`)
-      .limit(20),
+      .orderBy(sql`count(*) DESC`),
     // 월별 발생 추이 (최근 12개월)
     db.select({
       month: sql<string>`to_char(date_trunc('month', ${nonConformityReportsTable.reportDate}), 'YYYY-MM')`,
@@ -444,6 +443,26 @@ router.get("/reports/summary", requireAuth, async (req, res): Promise<void> => {
       .limit(50),
   ]);
 
+  // 추가 귀책부서도 팀마다 1건으로 센다.
+  const additionalRows = await db.select({ codes: nonConformityReportsTable.additionalDeptCds })
+    .from(nonConformityReportsTable).where(where);
+  const additionalCounts = new Map<string, number>();
+  for (const code of additionalRows.flatMap((r) => r.codes ?? [])) {
+    additionalCounts.set(code, (additionalCounts.get(code) ?? 0) + 1);
+  }
+  const deptCounts = byDept.map((r) => ({ deptCd: r.deptCd, deptName: r.deptName, count: Number(r.cnt) }));
+  if (additionalCounts.size) {
+    const names = new Map((await db.select({ deptCd: departmentsTable.deptCd, deptName: departmentsTable.deptName })
+      .from(departmentsTable).where(inArray(departmentsTable.deptCd, [...additionalCounts.keys()])))
+      .map((d) => [d.deptCd, d.deptName]));
+    for (const [deptCd, cnt] of additionalCounts) {
+      const row = deptCounts.find((r) => r.deptCd === deptCd);
+      if (row) row.count += cnt;
+      else deptCounts.push({ deptCd, deptName: names.get(deptCd) ?? deptCd, count: cnt });
+    }
+  }
+  const mergedByDept = deptCounts.sort((a, b) => b.count - a.count).slice(0, 20);
+
   const now = Date.now();
   const longPendingList = longPendingRows.map((r) => ({
     id: r.id,
@@ -463,7 +482,7 @@ router.get("/reports/summary", requireAuth, async (req, res): Promise<void> => {
     byFlawType: byFlawType.map((r) => ({ flawTypeCd: r.flawTypeCd, count: Number(r.cnt), totalLostManHours: Number(r.totalLostManHours) })),
     byVendor: byVendor.slice(0, 20).map((r) => ({ vendorCd: r.vendorCd, vendorNm: r.vendorNm, count: Number(r.cnt), totalLostManHours: Number(r.totalLostManHours) })),
     byProcess: byProcess.map((r) => ({ processName: r.processName, count: Number(r.cnt), totalLostManHours: Number(r.totalLostManHours) })),
-    byDept: byDept.map((r) => ({ deptCd: r.deptCd, deptName: r.deptName, count: Number(r.cnt) })),
+    byDept: mergedByDept,
     byMonth: byMonth.map((r) => ({ month: r.month, count: Number(r.cnt) })),
     longPendingList,
   });
@@ -524,7 +543,7 @@ router.get("/reports/export.xlsx", requireAuth, async (req, res): Promise<void> 
     "QC상태":          r.qcStatus ? (QC_STATUS_KR[r.qcStatus] ?? r.qcStatus) : "",
     "손실공수(h)":     r.lostManHours ?? "",
     "불량수량":        r.defectQty ?? "",
-    "귀책부서코드":    r.deptCd ?? "",
+    "귀책부서코드":    [r.deptCd, ...(r.additionalDeptCds ?? [])].filter(Boolean).join(", "),
     "동기화상태":      r.syncStatus ?? "",
     "비고":            r.remarks ?? "",
   }));
@@ -672,25 +691,50 @@ router.put("/reports/:id/qc", requireRole(["admin", "reviewer", "approver"]), as
   const nextDeptCd = body.data.deptCd === undefined ? existing.deptCd : body.data.deptCd;
   const scope = body.data.departmentNotificationScope;
   const deptChanged = nextDeptCd !== existing.deptCd;
-  const nextScope = scope === undefined ? (deptChanged ? null : existing.departmentNotificationScope) : scope;
-  const root = body.data.departmentNotificationRootCd;
-  const nextRoot = nextScope === "subtree"
-    ? (root === undefined ? (deptChanged ? null : existing.departmentNotificationRootCd) : root)
-    : null;
-  if (nextScope && (nextScope !== existing.departmentNotificationScope || nextRoot !== existing.departmentNotificationRootCd || deptChanged)) {
-    const target = await resolveDepartmentNotice({
-      deptCd: nextDeptCd, departmentNotificationScope: nextScope, departmentNotificationRootCd: nextRoot,
-    });
-    if (target.kind !== "dm" || !target.emails.length) {
-      res.status(400).json({ error: "선택한 범위에 알림을 받을 수 있는 계정이 없습니다. 귀책부서와 담당자 설정을 확인해주세요." });
+  const prevAdditional = existing.additionalDeptCds ?? [];
+  const nextAdditional = nextDeptCd
+    ? [...new Set(body.data.additionalDeptCds === undefined
+        ? (deptChanged ? [] : prevAdditional)
+        : body.data.additionalDeptCds ?? [])].filter((code) => !!code && code !== nextDeptCd)
+    : [];
+  const additionalChanged = JSON.stringify(nextAdditional) !== JSON.stringify(prevAdditional);
+  const nextDeptCds = nextDeptCd ? [nextDeptCd, ...nextAdditional] : [];
+
+  const newCodes = nextAdditional.filter((code) => !prevAdditional.includes(code));
+  if (newCodes.length) {
+    const known = await db.select({ deptCd: departmentsTable.deptCd }).from(departmentsTable)
+      .where(inArray(departmentsTable.deptCd, newCodes));
+    if (known.length !== newCodes.length) {
+      res.status(400).json({ error: "존재하지 않는 귀책부서가 포함되어 있습니다." });
       return;
     }
   }
+
+  const nextScope = scope === undefined ? (deptChanged ? null : existing.departmentNotificationScope) : scope;
+  const root = body.data.departmentNotificationRootCd;
+  // 상위 발송 조직은 한 팀의 소속을 기준으로 하므로, 여러 팀이면 팀별 산하 조직에 발송한다.
+  const nextRoot = nextScope === "subtree" && !nextAdditional.length
+    ? (root === undefined ? (deptChanged ? null : existing.departmentNotificationRootCd) : root)
+    : null;
+  if (nextScope && (nextScope !== existing.departmentNotificationScope || nextRoot !== existing.departmentNotificationRootCd || deptChanged || additionalChanged)) {
+    for (const deptCd of nextDeptCds.length ? nextDeptCds : [null]) {
+      const target = await resolveDepartmentNotice({
+        deptCd, departmentNotificationScope: nextScope, departmentNotificationRootCd: nextRoot,
+      });
+      if (target.kind !== "dm" || !target.emails.length) {
+        const [dept] = deptCd ? await db.select({ deptName: departmentsTable.deptName }).from(departmentsTable)
+          .where(eq(departmentsTable.deptCd, deptCd)) : [];
+        res.status(400).json({ error: `선택한 범위에 알림을 받을 수 있는 계정이 없습니다${dept ? ` (${dept.deptName})` : ""}. 귀책부서와 담당자 설정을 확인해주세요.` });
+        return;
+      }
+    }
+  }
   const updates: Record<string, unknown> = {};
-  if (scope !== undefined || root !== undefined || deptChanged) {
+  if (scope !== undefined || root !== undefined || deptChanged || additionalChanged) {
     updates.departmentNotificationScope = nextDeptCd ? nextScope : null;
     updates.departmentNotificationRootCd = nextDeptCd ? nextRoot : null;
   }
+  if (additionalChanged) updates.additionalDeptCds = nextAdditional;
   if (body.data.itemCode !== undefined) updates.itemCode = body.data.itemCode;
   if (body.data.modelName !== undefined) updates.modelName = body.data.modelName;
   if (body.data.processName !== undefined) updates.processName = body.data.processName;
@@ -874,6 +918,7 @@ router.put("/reports/:id", requireAuth, async (req, res): Promise<void> => {
     if (body.data.deptCd !== existing.deptCd) {
       updates.departmentNotificationScope = null;
       updates.departmentNotificationRootCd = null;
+      updates.additionalDeptCds = null;
     }
   }
   if (body.data.ncrGbnCd !== undefined) updates.ncrGbnCd = body.data.ncrGbnCd;
