@@ -74,7 +74,7 @@ function DepartmentEditor({ department, departments, users }: {
         <label className="text-sm">기본 수신 범위
           <select value={scope} disabled={save.isPending} onChange={(e) => setScope(e.target.value as Scope | "")}
             className="mt-1 w-full rounded-md border bg-white p-2">
-            <option value="">DM 기본값 없음 (기존 채널 설정 유지)</option>
+            <option value="">DM 기본값 없음 (채널이 있으면 채널, 없으면 팀과 하위 조직 전체)</option>
             {DEPARTMENT_DM_SCOPES.map((value) => <option key={value} value={value}>{DEPARTMENT_DM_LABELS[value]}</option>)}
           </select>
         </label>

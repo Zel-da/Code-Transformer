@@ -35,6 +35,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { differenceInDays, format } from "date-fns";
 import { AlertTriangle, ChevronLeft, RefreshCw, Save, Search, Loader2, Users, X } from "lucide-react";
 import { canAccessQc } from "@/lib/qc-access";
+import { departmentsForFactory } from "@/lib/factoryDepartments";
 import { AttachmentGallery, getReportPhotos, getReportVideos } from "@/components/attachment-gallery";
 
 const ERP_API_BASE =
@@ -145,19 +146,18 @@ function GroupDivider({ title }: { title: string }) {
 function FieldRow({
   label,
   children,
-  optional,
+  required,
   error,
 }: {
   label: string;
   children: React.ReactNode;
-  optional?: boolean;
+  required?: boolean;
   error?: string;
 }) {
   return (
     <div className="py-3 border-b border-[#F2F4F6] md:flex md:items-start md:gap-4">
       <div className="flex items-center gap-1.5 mb-2 md:mb-0 md:w-24 md:shrink-0 md:pt-2.5">
-        <span className="text-[12px] font-semibold text-[#8B95A1] leading-tight">{label}</span>
-        {optional && <span className="text-[10px] text-[#BEC5CC]">선택</span>}
+        <span className="text-[12px] font-semibold text-[#8B95A1] leading-tight">{label}{required && <span className="ml-0.5 text-red-500">*</span>}</span>
       </div>
       <div className="flex-1 min-w-0">
         {children}
@@ -212,7 +212,7 @@ function VendorPicker({ form }: { form: ReturnType<typeof useForm<FormValues>> }
   };
 
   return (
-    <FieldRow label="거래처" optional>
+    <FieldRow label="거래처">
       {vendorCd ? (
         <div className="flex items-center justify-between bg-[#F8F9FA] rounded-xl px-3.5 h-11">
           <div className="flex-1 min-w-0">
@@ -445,7 +445,8 @@ export default function QcPage() {
           ? format(new Date(report.shipmentDateTo), "yyyy-MM-dd")
           : null,
         managerCd: report.managerCd ?? null,
-        managerNm: report.managerNm ?? null,
+        // 담당자가 비어 있으면 지금 작성 중인 QC 담당자 이름을 넣는다 (저장해야 반영).
+        managerNm: report.managerNm ?? (!report.managerCd && user && user.role !== "worker" ? user.displayName : null),
         judgmentResult: report.judgmentResult ?? null,
         claimStatus: (report.claimStatus as "예" | "아니오" | null) ?? null,
         relatedDeptStatus: (report.relatedDeptStatus as "예" | "아니오" | null) ?? null,
@@ -601,7 +602,13 @@ export default function QcPage() {
         setAccessDeniedOpen(true);
         await refreshUser();
       } else {
-        toast({ title: "오류", description: "저장에 실패했습니다.", variant: "destructive" });
+        // 서버가 알려준 이유를 그대로 보여준다. 입력 형식 검사 결과(JSON)는 사용자에게 의미가 없어 제외한다.
+        const reason = (err as { data?: { error?: string } | null }).data?.error;
+        toast({
+          title: "저장에 실패했습니다",
+          description: reason && !reason.startsWith("[") ? reason : "입력한 내용을 확인한 뒤 다시 시도해주세요.",
+          variant: "destructive",
+        });
       }
     }
   };
@@ -908,7 +915,7 @@ export default function QcPage() {
                 control={form.control}
                 name="registrantName"
                 render={({ field }) => (
-                  <FieldRow label="등록자 이름" optional>
+                  <FieldRow label="등록자 이름">
                     <FormItem>
                       <FormControl>
                         <input
@@ -929,7 +936,7 @@ export default function QcPage() {
                 control={form.control}
                 name="plantCd"
                 render={({ field }) => (
-                  <FieldRow label="공장 선택" optional>
+                  <FieldRow label="공장 선택">
                     <FormItem>
                       <Select
                         onValueChange={(val) => {
@@ -962,7 +969,7 @@ export default function QcPage() {
                 control={form.control}
                 name="occurrenceDate"
                 render={({ field }) => (
-                  <FieldRow label="발생일" optional>
+                  <FieldRow label="발생일">
                     <FormItem>
                       <FormControl>
                         <input
@@ -1085,7 +1092,7 @@ export default function QcPage() {
                 control={form.control}
                 name="itemCode"
                 render={({ field }) => (
-                  <FieldRow label="제품코드" error={form.formState.errors.itemCode?.message}>
+                  <FieldRow label="제품코드" required error={form.formState.errors.itemCode?.message}>
                     <FormItem>
                       <FormControl>
                         <input
@@ -1111,7 +1118,7 @@ export default function QcPage() {
                 control={form.control}
                 name="modelName"
                 render={({ field }) => (
-                  <FieldRow label="제품명" optional>
+                  <FieldRow label="제품명">
                     <FormItem>
                       <FormControl>
                         <input
@@ -1119,7 +1126,7 @@ export default function QcPage() {
                           value={field.value ?? ""}
                           onChange={(e) => field.onChange(e.target.value || null)}
                           className={INPUT_CLS}
-                          placeholder="모델명 (선택)"
+                          placeholder="모델명"
                         />
                       </FormControl>
                     </FormItem>
@@ -1132,7 +1139,7 @@ export default function QcPage() {
                 control={form.control}
                 name="processCd"
                 render={({ field }) => (
-                  <FieldRow label="등록자 공정" error={form.formState.errors.processName?.message}>
+                  <FieldRow label="등록자 공정" required error={form.formState.errors.processName?.message}>
                     <FormItem>
                       {processes.length > 0 ? (
                         <Select
@@ -1174,7 +1181,7 @@ export default function QcPage() {
                 control={form.control}
                 name="defectQty"
                 render={({ field }) => (
-                  <FieldRow label="부적합 수량" optional>
+                  <FieldRow label="부적합 수량">
                     <FormItem>
                       <FormControl>
                         <input
@@ -1196,7 +1203,7 @@ export default function QcPage() {
                 control={form.control}
                 name="description"
                 render={({ field }) => (
-                  <FieldRow label="부적합 현상" error={form.formState.errors.description?.message}>
+                  <FieldRow label="부적합 현상" required error={form.formState.errors.description?.message}>
                     <FormItem>
                       <FormControl>
                         <textarea
@@ -1252,7 +1259,7 @@ export default function QcPage() {
                 control={form.control}
                 name="partCode"
                 render={({ field }) => (
-                  <FieldRow label="부품코드" optional>
+                  <FieldRow label="부품코드">
                     <FormItem>
                       <FormControl>
                         <input
@@ -1272,7 +1279,7 @@ export default function QcPage() {
               <VendorPicker form={form} />
 
               {/* 조치 방향 */}
-              <FieldRow label="조치 방향" optional>
+              <FieldRow label="조치 방향">
                 <div className="flex flex-col gap-2">
                   {ACTION_DIRECTIONS.map((dir) => (
                     <button
@@ -1298,7 +1305,7 @@ export default function QcPage() {
                     field.onChange(next);
                   };
                   return (
-                    <FieldRow label="귀책부서" optional>
+                    <FieldRow label="귀책부서">
                       <FormItem>
                         {field.value.length > 0 && (
                           <div className="flex flex-wrap gap-2">
@@ -1323,7 +1330,8 @@ export default function QcPage() {
                           </SelectTrigger>
                           <SelectContent className="rounded-xl max-h-60">
                             <SelectItem value="__add__">{field.value.length ? "+ 부서 더 추가" : "부서 선택 (여러 팀 가능)"}</SelectItem>
-                            {departments.filter((dept) => !field.value.includes(dept.deptCd)).map((dept) => (
+                            {departmentsForFactory(departments, form.watch("plantCd"), form.watch("factory"))
+                              .filter((dept) => !field.value.includes(dept.deptCd)).map((dept) => (
                               <SelectItem key={dept.deptCd} value={dept.deptCd}>
                                 <span className={dept.isFrequent ? "font-semibold" : ""}>{dept.deptName}</span>
                                 {dept.isFrequent && (
@@ -1347,9 +1355,9 @@ export default function QcPage() {
                   const dept = departments.find((item) => item.deptCd === form.getValues("deptCds")[0]);
                   const defaultLabel = form.getValues("deptCds").length > 1 ? "각 부서 설정" : dept?.notificationScope
                     ? DEPARTMENT_DM_LABELS[dept.notificationScope]
-                    : dept?.sushantalkChannelName ? "기존 채널 알림" : "설정 안 됨";
+                    : dept?.sushantalkChannelName ? "기존 채널 알림" : "팀·하위 조직 DM";
                   return (
-                    <FieldRow label="수산톡 알림 범위" optional>
+                    <FieldRow label="수산톡 알림 범위">
                       <FormItem>
                         <Select value={field.value ?? "default"} onValueChange={(value) => {
                           field.onChange(value === "default" ? null : value);
@@ -1366,7 +1374,7 @@ export default function QcPage() {
                           </SelectContent>
                         </Select>
                         <p className="text-xs text-muted-foreground">
-                          이 보고서에만 적용합니다. 산하 조직은 관리자 설정 기준이며, 저장만으로는 메시지가 나가지 않습니다.
+                          이 보고서에만 적용합니다. 산하 조직은 관리자 설정 기준이며, 저장만으로는 메시지가 나가지 않고, 검토 중 등 다음 단계로 넘길 때 보냅니다.
                         </p>
                       </FormItem>
                     </FieldRow>
@@ -1388,7 +1396,7 @@ export default function QcPage() {
                     parentCd = parent.parentDeptCd;
                   }
                   return (
-                    <FieldRow label="전체 발송 기준 조직" optional>
+                    <FieldRow label="전체 발송 기준 조직">
                       <FormItem>
                         <Select value={field.value ?? "current"} onValueChange={(value) => field.onChange(value === "current" ? null : value)}>
                           <SelectTrigger aria-label="전체 발송 기준 조직" className="h-11 rounded-xl bg-[#F8F9FA] border-0">
@@ -1415,7 +1423,7 @@ export default function QcPage() {
                 control={form.control}
                 name="flawTypeCd"
                 render={({ field }) => (
-                  <FieldRow label="불량유형" optional>
+                  <FieldRow label="불량유형">
                     <FormItem>
                       <Select
                         onValueChange={(val) => field.onChange(val === "__none__" ? null : val)}
@@ -1441,7 +1449,7 @@ export default function QcPage() {
                 control={form.control}
                 name="lostManHours"
                 render={({ field }) => (
-                  <FieldRow label="손실공수 (h)" optional>
+                  <FieldRow label="손실공수 (h)">
                     <FormItem>
                       <FormControl>
                         <input
@@ -1461,7 +1469,7 @@ export default function QcPage() {
               />
 
               {/* 담당자 */}
-              <FieldRow label="담당자" optional>
+              <FieldRow label="담당자">
                 <div className="grid grid-cols-2 gap-2">
                   <FormField
                     control={form.control}
@@ -1505,7 +1513,7 @@ export default function QcPage() {
                 control={form.control}
                 name="judgmentResult"
                 render={({ field }) => (
-                  <FieldRow label="판정결과" optional>
+                  <FieldRow label="판정결과">
                     <FormItem>
                       <Select
                         onValueChange={(val) => field.onChange(val === "__none__" ? null : val)}
@@ -1533,7 +1541,7 @@ export default function QcPage() {
                 control={form.control}
                 name="claimStatus"
                 render={({ field }) => (
-                  <FieldRow label="클레임유무" optional>
+                  <FieldRow label="클레임유무">
                     <FormItem>
                       <div className="flex gap-3">
                         {(["예", "아니오"] as const).map((val) => (
@@ -1564,7 +1572,7 @@ export default function QcPage() {
                 control={form.control}
                 name="correctiveActionStatus"
                 render={({ field }) => (
-                  <FieldRow label="시정및예방조치여부" optional>
+                  <FieldRow label="시정및예방조치여부">
                     <FormItem>
                       <div className="flex gap-3">
                         {(["예", "아니오"] as const).map((val) => (
@@ -1591,7 +1599,7 @@ export default function QcPage() {
               />
 
               {/* 부품비 / 공임비 */}
-              <FieldRow label="비용" optional>
+              <FieldRow label="비용">
                 <div className="grid grid-cols-2 gap-2">
                   <FormField
                     control={form.control}
@@ -1637,7 +1645,7 @@ export default function QcPage() {
                 control={form.control}
                 name="qcCorrectiveResult"
                 render={({ field }) => (
-                  <FieldRow label="조치결과" optional>
+                  <FieldRow label="조치결과">
                     <FormItem>
                       <FormControl>
                         <textarea
@@ -1659,7 +1667,7 @@ export default function QcPage() {
                 control={form.control}
                 name="qualityOpinion"
                 render={({ field }) => (
-                  <FieldRow label="품질의견" optional>
+                  <FieldRow label="품질의견">
                     <FormItem>
                       <FormControl>
                         <textarea
@@ -1779,7 +1787,7 @@ export default function QcPage() {
               </div>
 
               <div className="mt-4">
-                <p className="text-[11px] font-semibold text-[#8B95A1] mb-1.5">협업 요청 메모 <span className="font-normal text-[#BEC5CC]">(선택)</span></p>
+                <p className="text-[11px] font-semibold text-[#8B95A1] mb-1.5">협업 요청 메모</p>
                 <textarea
                   className="w-full rounded-xl bg-[#F8F9FA] px-3 py-2.5 text-[13px] text-[#191F28] outline-none focus:ring-2 focus:ring-[#1A1A1A]/10 resize-none"
                   rows={2}

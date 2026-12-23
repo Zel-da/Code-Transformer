@@ -36,6 +36,7 @@ function mockDepartment(channelName: string | null, users: unknown[] = []) {
   select.mockReturnValue({
     from: (table: unknown) => ({
       where: async () => table === departmentsTable ? [{ channelName }] : users,
+      then: (resolve: (rows: unknown[]) => void) => resolve([]),
     }),
   });
 }
@@ -174,6 +175,20 @@ describe("Sushantalk department notices", () => {
     expect(await resolveDepartmentNotice({ ...selectedReport, departmentNotificationRootCd: "FORMER" }))
       .toMatchObject({ kind: "dm", emails: [] });
     expect(inArray).not.toHaveBeenCalled();
+  });
+
+  it("sends a DM to the team and its sub-units when neither a scope nor a channel is configured", async () => {
+    select.mockImplementation((fields: Record<string, unknown>) => ({
+      from: () => "parentDeptCd" in fields
+        ? Promise.resolve([{ deptCd: "D001", parentDeptCd: null }, { deptCd: "LINE", parentDeptCd: "D001" }])
+        : ({ where: async () => "scope" in fields
+          ? [{ scope: null, channelName: null, contacts: [] }]
+          : [{ email: "member@example.invalid", notifyLevel: "to" }] }),
+    }));
+    expect(await resolveDepartmentNotice(report)).toEqual({
+      kind: "dm", scope: "subtree", emails: ["member@example.invalid"],
+    });
+    expect(inArray).toHaveBeenCalledWith(usersTable.deptCd, ["D001", "LINE"]);
   });
 
   it("splits large departments into batches of up to 100 recipients", async () => {

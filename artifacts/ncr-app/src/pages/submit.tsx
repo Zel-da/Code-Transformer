@@ -134,21 +134,20 @@ type FormValues = z.infer<typeof formSchema>;
 function FieldRow({
   label,
   children,
-  optional,
+  required,
   error,
   dataTour,
 }: {
   label: string;
   children: React.ReactNode;
-  optional?: boolean;
+  required?: boolean;
   error?: string;
   dataTour?: string;
 }) {
   return (
     <div className="px-5 py-4 border-b border-[#F2F4F6]" {...(dataTour ? { "data-tour": dataTour } : {})}>
       <div className="flex items-center justify-between mb-2.5">
-        <span className="text-[13px] font-semibold text-[#191F28]">{label}</span>
-        {optional && <span className="text-[11px] text-[#BEC5CC]">선택</span>}
+        <span className="text-[13px] font-semibold text-[#191F28]">{label}{required && <span className="ml-0.5 text-red-500">*</span>}</span>
       </div>
       {children}
       {error && <p className="text-[11px] text-red-500 mt-1.5">{error}</p>}
@@ -302,6 +301,11 @@ export default function SubmitReport() {
       setErpSearchLoading(false);
     }
   };
+
+  // 검색어를 모두 지우면 이전 검색 결과도 닫는다
+  useEffect(() => {
+    if (!erpSearchProduct.trim() && !erpSearchGroup.trim() && !erpSearchHogi.trim()) setErpSearchResult(null);
+  }, [erpSearchProduct, erpSearchGroup, erpSearchHogi]);
 
   // ERP 결과(또는 후보)로 폼 필드 자동 입력
   const fillFromErp = (result: ErpLookup | ErpCandidate) => {
@@ -476,7 +480,8 @@ export default function SubmitReport() {
             ? new Date(values.occurrenceDate).toISOString()
             : null,
           issuingTeam: deriveIssuingTeam(values.processName),
-          deptCd: user?.deptCd ?? null,
+          // 귀책부서는 등록자 팀이 아니라 QC 가 분석하면서 지정한다.
+          deptCd: null,
           flawTypeCd: null,
           productType: values.productType,
           // 화성(SH00) 생산은 품목코드를 보통 모르므로 기종명을 임시로 itemCode 자리에 넣고
@@ -657,7 +662,7 @@ export default function SubmitReport() {
               control={form.control}
               name="registrantName"
               render={({ field }) => (
-                <FieldRow label="등록자 이름" error={form.formState.errors.registrantName?.message}>
+                <FieldRow label="등록자 이름" required error={form.formState.errors.registrantName?.message}>
                   <input
                     placeholder="성명을 입력하세요"
                     className="w-full text-[15px] text-[#191F28] placeholder-[#BEC5CC] outline-none bg-transparent font-medium"
@@ -671,7 +676,7 @@ export default function SubmitReport() {
               control={form.control}
               name="factory"
               render={({ field }) => (
-                <FieldRow label="공장 선택" error={form.formState.errors.factory?.message} dataTour="submit-factory">
+                <FieldRow label="공장 선택" required error={form.formState.errors.factory?.message} dataTour="submit-factory">
                   <div className="grid grid-cols-2 gap-2">
                     {FACTORY_OPTIONS.map((f) => (
                       <button
@@ -692,7 +697,7 @@ export default function SubmitReport() {
               control={form.control}
               name="processName"
               render={({ field }) => (
-                <FieldRow label="등록자 공정" error={form.formState.errors.processName?.message}>
+                <FieldRow label="등록자 공정" required error={form.formState.errors.processName?.message}>
                   {processes.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
                       {processes.map((p) => (
@@ -833,6 +838,19 @@ export default function SubmitReport() {
                       {erpSearchResult.reason ?? "검색 결과가 없습니다. 직접 입력해주세요."}
                     </div>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErpSearchResult(null);
+                      setErpSearchProduct("");
+                      setErpSearchGroup("");
+                      setErpSearchHogi("");
+                      form.setFocus(selectedFactory === "화성" ? "modelName" : "itemCode");
+                    }}
+                    className="mt-2 w-full min-h-[48px] rounded-xl border border-[#E5E8EB] bg-white text-[13px] font-semibold text-[#4E5968]"
+                  >
+                    알맞은 항목 없음 · 직접 입력
+                  </button>
                 </div>
               )}
             </div>
@@ -845,7 +863,7 @@ export default function SubmitReport() {
                   control={form.control}
                   name="modelName"
                   render={({ field }) => (
-                    <FieldRow label="기종명" error={form.formState.errors.modelName?.message as string | undefined}>
+                    <FieldRow label="기종명" required error={form.formState.errors.modelName?.message as string | undefined}>
                       <input
                         placeholder="예: SB-100, JD-1400E, 실린더바디"
                         className="w-full text-[15px] text-[#191F28] placeholder-[#BEC5CC] outline-none bg-transparent font-medium"
@@ -858,7 +876,7 @@ export default function SubmitReport() {
                   control={form.control}
                   name="partName"
                   render={({ field }) => (
-                    <FieldRow label="부품명" error={form.formState.errors.partName?.message as string | undefined}>
+                    <FieldRow label="부품명" required error={form.formState.errors.partName?.message as string | undefined}>
                       <input
                         placeholder="예: 로드핀, 실린더 커버, 플레이트"
                         className="w-full text-[15px] text-[#191F28] placeholder-[#BEC5CC] outline-none bg-transparent font-medium"
@@ -871,7 +889,7 @@ export default function SubmitReport() {
                   control={form.control}
                   name="partCode"
                   render={({ field }) => (
-                    <FieldRow label="부품코드" optional>
+                    <FieldRow label="부품코드">
                       <input
                         placeholder="알면 입력 · 모르면 비워두면 QC 가 보완"
                         className="w-full text-[15px] text-[#191F28] placeholder-[#BEC5CC] outline-none bg-transparent font-medium"
@@ -891,7 +909,7 @@ export default function SubmitReport() {
                   control={form.control}
                   name="itemCode"
                   render={({ field }) => (
-                    <FieldRow label="제품품번" error={form.formState.errors.itemCode?.message as string | undefined}>
+                    <FieldRow label="제품품번" required error={form.formState.errors.itemCode?.message as string | undefined}>
                       <input
                         type="text"
                         placeholder="제품품번을 입력하세요"
@@ -905,7 +923,7 @@ export default function SubmitReport() {
                   control={form.control}
                   name="modelName"
                   render={({ field }) => (
-                    <FieldRow label="제품명" optional>
+                    <FieldRow label="제품명">
                       <input
                         placeholder="제품명을 입력하세요"
                         className="w-full text-[15px] text-[#191F28] placeholder-[#BEC5CC] outline-none bg-transparent font-medium"
@@ -921,7 +939,7 @@ export default function SubmitReport() {
               control={form.control}
               name="shipmentUnit"
               render={({ field }) => (
-                <FieldRow label="출하호기" optional>
+                <FieldRow label="출하호기">
                   <input
                     placeholder="예: 1호기, 2호기, LOT-001"
                     className="w-full text-[15px] text-[#191F28] placeholder-[#BEC5CC] outline-none bg-transparent font-medium"
@@ -964,7 +982,6 @@ export default function SubmitReport() {
                   <div>
                     <div className="flex items-center justify-between mb-2.5">
                       <span className="text-[13px] font-semibold text-[#191F28]">부적합 수량</span>
-                      <span className="text-[11px] text-[#BEC5CC]">선택</span>
                     </div>
                     <input
                       type="number"
@@ -984,7 +1001,7 @@ export default function SubmitReport() {
               control={form.control}
               name="description"
               render={({ field }) => (
-                <FieldRow label="부적합 현상" error={form.formState.errors.description?.message}>
+                <FieldRow label="부적합 현상" required error={form.formState.errors.description?.message}>
                   <textarea
                     placeholder="발생한 부적합 현상을 상세히 기술해주세요"
                     rows={4}
@@ -1018,7 +1035,6 @@ export default function SubmitReport() {
 
             <FieldRow
               label={`사진·동영상 ${attachments.length > 0 ? `(${attachments.length}/${MAX_ATTACHMENTS})` : ""}`}
-              optional
               dataTour="submit-photo"
             >
               <div className="space-y-3">

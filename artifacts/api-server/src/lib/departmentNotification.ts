@@ -42,8 +42,10 @@ export async function resolveDepartmentNotice(report: Pick<NonConformityReport, 
   }).from(departmentsTable).where(eq(departmentsTable.deptCd, deptCd));
   if (!dept) return { kind: "none" };
 
-  const scope = report.departmentNotificationScope ?? dept.scope;
-  if (!scope) return dept.channelName ? { kind: "channel", channelName: dept.channelName } : { kind: "none" };
+  const configured = report.departmentNotificationScope ?? dept.scope;
+  if (!configured && dept.channelName) return { kind: "channel", channelName: dept.channelName };
+  // 설정한 범위도 채널도 없으면 귀책부서와 하위 조직 전원에게 DM을 보낸다.
+  const scope = configured ?? "subtree";
   if (scope === "contacts" && !dept.contacts.length) return { kind: "dm", scope, emails: [] };
 
   let unitCodes = [deptCd];
