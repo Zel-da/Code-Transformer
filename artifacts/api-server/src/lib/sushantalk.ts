@@ -43,8 +43,8 @@ export async function sendSushantalkToUrl(
 // ────────────────────────────────────────────────────────────────
 
 function getPatConfig(): { baseUrl: string; token: string } | null {
-  const baseUrl = (process.env.SUSHANTALK_BASE_URL ?? "").replace(/\/+$/, "");
-  const token = process.env.SUSHANTALK_PAT_TOKEN ?? "";
+  const baseUrl = (process.env.SUSHANTALK_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  const token = (process.env.SOOSANTALK_TOKEN ?? "").trim() || (process.env.SUSHANTALK_PAT_TOKEN ?? "").trim();
   if (!baseUrl || !token) return null;
   return { baseUrl, token };
 }
@@ -93,12 +93,12 @@ export interface SendChannelOptions {
 
 /**
  * 개인 DM 발송 (단건).
- * SUSHANTALK_BASE_URL + SUSHANTALK_PAT_TOKEN 환경변수가 없으면 false 반환.
+ * SUSHANTALK_BASE_URL + SOOSANTALK_TOKEN(또는 SUSHANTALK_PAT_TOKEN) 환경변수가 없으면 false 반환.
  */
 export async function sendDm(opts: SendDmOptions): Promise<boolean> {
   const cfg = getPatConfig();
   if (!cfg) {
-    logger.debug("SUSHANTALK_PAT_TOKEN not configured, skipping DM");
+    logger.debug("SOOSANTALK_TOKEN / SUSHANTALK_PAT_TOKEN not configured, skipping DM");
     return false;
   }
 
@@ -109,6 +109,7 @@ export async function sendDm(opts: SendDmOptions): Promise<boolean> {
 
   const res = await fetch(`${cfg.baseUrl}/api/external/v1/messages`, {
     method: "POST",
+    signal: AbortSignal.timeout(10_000),
     headers: {
       "Authorization": `Bearer ${cfg.token}`,
       "Content-Type": "application/json",
@@ -117,8 +118,7 @@ export async function sendDm(opts: SendDmOptions): Promise<boolean> {
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Sushantalk DM failed: ${res.status} ${text}`);
+    throw new Error(`Sushantalk DM failed: ${res.status}`);
   }
   return true;
 }
@@ -168,7 +168,7 @@ export async function sendBulkDm(opts: SendBulkOptions): Promise<{ sent: number;
 export async function sendChannelNotice(opts: SendChannelOptions): Promise<boolean> {
   const cfg = getPatConfig();
   if (!cfg) {
-    logger.debug("SUSHANTALK_PAT_TOKEN not configured, skipping channel notice");
+    logger.debug("SOOSANTALK_TOKEN / SUSHANTALK_PAT_TOKEN not configured, skipping channel notice");
     return false;
   }
 

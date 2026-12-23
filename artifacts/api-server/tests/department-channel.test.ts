@@ -24,7 +24,8 @@ const report = {
 
 function mockExternalApi(responseStatus = 200) {
   vi.stubEnv("SUSHANTALK_BASE_URL", "https://sushantalk.example");
-  vi.stubEnv("SUSHANTALK_PAT_TOKEN", "test-only-token");
+  vi.stubEnv("SOOSANTALK_TOKEN", "test-only-token");
+  vi.stubEnv("SUSHANTALK_PAT_TOKEN", "");
   const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () =>
     Response.json({ sent: [{}], failed: [] }, { status: responseStatus }));
   vi.stubGlobal("fetch", fetchMock);
@@ -83,9 +84,30 @@ describe("Sushantalk department notices", () => {
 
   it("does not send without the server's token", async () => {
     const fetchMock = mockExternalApi();
+    vi.stubEnv("SOOSANTALK_TOKEN", "");
     vi.stubEnv("SUSHANTALK_PAT_TOKEN", "");
     await expect(sendChannelNotice({ channelName: "품질 알림", content: "테스트" })).resolves.toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("prefers SOOSANTALK_TOKEN over SUSHANTALK_PAT_TOKEN", async () => {
+    const fetchMock = mockExternalApi();
+    vi.stubEnv("SOOSANTALK_TOKEN", "preferred-token");
+    vi.stubEnv("SUSHANTALK_PAT_TOKEN", "legacy-token");
+    await expect(sendChannelNotice({ channelName: "품질 알림", content: "테스트" })).resolves.toBe(true);
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      headers: { Authorization: "Bearer preferred-token" },
+    });
+  });
+
+  it("falls back to SUSHANTALK_PAT_TOKEN when SOOSANTALK_TOKEN is empty", async () => {
+    const fetchMock = mockExternalApi();
+    vi.stubEnv("SOOSANTALK_TOKEN", "");
+    vi.stubEnv("SUSHANTALK_PAT_TOKEN", "legacy-token");
+    await expect(sendChannelNotice({ channelName: "품질 알림", content: "테스트" })).resolves.toBe(true);
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      headers: { Authorization: "Bearer legacy-token" },
+    });
   });
 
   it("keeps DM within the configured subtree and does not infer hierarchy from codes", async () => {
